@@ -10,7 +10,9 @@ import { setUnauthorizedHandler } from './api.js'
 export const routes = [
   { path: '/', name: 'login', component: () => import('./pages/Login.vue'), meta: { public: true } },
   { path: '/workbench', component: () => import('./pages/Workbench.vue'), meta: { role: 'staff' } },
-  // ROUTES_INSERT
+  { path: '/monitor', component: () => import('./pages/Monitor.vue'), meta: { role: 'admin' } },
+  { path: '/runs', component: () => import('./pages/Runs.vue'), meta: { role: 'admin' } },
+  { path: '/knowledge', component: () => import('./pages/Knowledge.vue'), meta: { role: 'admin' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
