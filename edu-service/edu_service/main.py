@@ -22,8 +22,9 @@ from fastapi.responses import JSONResponse
 
 from edu_service.common.config import get_settings
 from edu_service.common.result import fail
-from edu_service.database import init_db
+from edu_service.database import SessionLocal, init_db
 from edu_service.routers import auth
+from edu_service.seed import seed_demo_data
 
 logger = logging.getLogger("edu_service")
 
@@ -47,12 +48,15 @@ def is_business_path(path: str) -> bool:
 async def lifespan(app: FastAPI):
     """应用生命周期：``yield`` 之前在启动时执行，``yield`` 之后在关闭时执行。
 
-    目前启动时只做一件事：建表（幂等，表已存在就跳过）。
-    M1.4 / M1.5 会在这里接入"库为空时导入种子数据"。
+    启动时依次做两件事：
+      1. 建表（幂等，表已存在就跳过）；
+      2. 导入演示种子数据（库里已有数据则跳过，所以重启不会重复导入）。
     注意：测试里用 ``TestClient(app)`` 而不加 ``with`` 时不会触发 lifespan，
     所以测试不会误动真实的 edu 库。
     """
     init_db()
+    with SessionLocal() as db:
+        seed_demo_data(db)
     yield
 
 
