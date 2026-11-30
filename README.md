@@ -59,6 +59,23 @@ deploy/deploy.sh deploy phase-1      # 会先列出要做的事并要求确认�
 服务器上的 `.env`（数据库密码、JWT 密钥）由你自己登录服务器填写，模板见 `deploy/server.env.example`。
 生产编排见 `compose.prod.yml`（内存上限、日志上限、自动重启、端口只绑 127.0.0.1）。
 
+**服务器网络的坑**：这台国内云服务器访问不了 Docker Hub，访问 pypi.org 也极慢（17MB 的包下了 11 分钟没下完）。
+所以服务器 `.env` 里必须设置两个镜像源（都是公开地址，不是密钥）：
+
+```
+IMAGE_REGISTRY=docker.m.daocloud.io/
+PIP_INDEX_URL=https://mirrors.cloud.tencent.com/pypi/simple
+```
+
+不要通过修改 Docker 守护进程的 registry-mirrors 来解决——那需要重启 Docker，会连带重启同一台服务器上的其他项目。
+
+**访问部署后的服务**：后端只绑定服务器的 `127.0.0.1:8001`，公网访问不到，通过 SSH 隧道调试：
+
+```bash
+ssh -L 8001:127.0.0.1:8001 root@42.192.76.246
+# 然后在本机浏览器打开 http://127.0.0.1:8001/docs
+```
+
 ## 文档
 
 `docs/` 目录（`PRD.md`、`spec/`、`开发计划.md`、`prototype/index.html`）只在本地保留，不进 git。
