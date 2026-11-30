@@ -1,0 +1,118 @@
+# ═══════════════════════════════════════════════════════════════════
+# 生产环境 nginx 配置模板（阶段 4：M4.9，对外开放 8010 学员端 / 8011 管理端）
+# ───────────────────────────────────────────────────────────────────
+# 容器启动时，官方 nginx 镜像会自动对 /etc/nginx/templates/*.template 执行 envsubst，
+# 生成 /etc/nginx/conf.d/default.conf。Dockerfile 中通过 NGINX_ENVSUBST_FILTER=^AI_UPSTREAM$
+# 限制只替换 ${AI_UPSTREAM}，避免误把 nginx 自身变量（$uri、$host、$http_upgrade 等）替换为空。
+#
+# 为什么要按服务前缀（/edu/、/customer/、/ai/）反向代理而不是共用 /api/v1/：
+#   customer-service 和 ai-service 都提供了 GET /api/v1/admin/metrics，
+#   管理端（8011）要同时请求这两个接口；分前缀转发可以无歧义路由，同时前后端同源，免去 CORS 烦恼。
+# ═══════════════════════════════════════════════════════════════════
+
+# ─── 8010：学员端（user-frontend）───
+server {
+    listen 8010;
+    server_name _;
+
+    # 静态文件目录：由 Dockerfile 的 user-build 阶段构建产物复制而来
+    root /usr/share/nginx/html/user;
+    index index.html;
+
+    # 1. 业务服务 edu-service（/edu/api/v1/... → http://edu-service:8001/api/v1/...）
+    #    proxy_pass 末尾带 / 会自动去掉匹配的前缀 /edu/
+    location /edu/ {
+        proxy_pass http://edu-service:8001/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 2. 对话服务 WebSocket 长连接（/customer/api/v1/realtime）
+    #    必须升级到 HTTP/1.1 并透传 Upgrade / Connection 头；read_timeout 调长避免空闲断线
+    location = /customer/api/v1/realtime {
+        proxy_pass http://customer-service:8000/api/v1/realtime;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # 3. 对话服务 HTTP 接口（/customer/api/v1/... → http://customer-service:8000/api/v1/...）
+    location /customer/ {
+        proxy_pass http://customer-service:8000/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 4. 前端单页应用路由兜底（Vue Router createWebHistory）：
+    #    直接刷新 /courses/COURSE_0001 或 /me/orders/ORDER_0002/refund 时返回 index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+
+# ─── 8011：管理端（admin-frontend）───
+server {
+    listen 8011;
+    server_name _;
+
+    root /usr/share/nginx/html/admin;
+    index index.html;
+
+    # 知识库 PDF 上传上限 10MB（SPEC-02 §3.2），留出 multipart 封装余量设 12MB；
+    # nginx 默认只有 1MB，不调大会返回 413 Request Entity Too Large
+    client_max_body_size 12m;
+
+    # 1. 业务服务 edu-service（登录 demo-token、业务汇总 /admin/summary）
+    location /edu/ {
+        proxy_pass http://edu-service:8001/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 2. 对话服务 WebSocket（客服工作台订阅 staff 频道）
+    location = /customer/api/v1/realtime {
+        proxy_pass http://customer-service:8000/api/v1/realtime;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # 3. 对话服务 HTTP（工单列表/接入/回复/结束、会话指标 /admin/metrics）
+    location /customer/ {
+        proxy_pass http://customer-service:8000/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 4. 智能体服务 ai-service（AI 指标、Run 审计、知识库列表与 PDF 上传）
+    #    容器启动时由 envsubst 替换为 mock-ai:8002 或 ai-service:8002；末尾 / 自动去掉 /ai/ 前缀并保留查询参数
+    location /ai/ {
+        proxy_pass http://${AI_UPSTREAM}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+
+    # 5. 前端单页应用路由兜底（/workbench、/monitor、/runs、/knowledge）
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

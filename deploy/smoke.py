@@ -26,6 +26,8 @@ import urllib.request
 
 EDU = "http://127.0.0.1:8001"
 CUSTOMER = "http://127.0.0.1:8000"
+USER_WEB = "http://127.0.0.1:8010"
+ADMIN_WEB = "http://127.0.0.1:8011"
 SMOKE_USER = "user_002"
 SMOKE_STAFF = "agent_001"
 
@@ -174,12 +176,47 @@ def check_chat_flow() -> None:
     step("客服接入 → 回复 → 结束，会话回到 AI 模式，学员历史里能看到客服消息")
 
 
+def check_nginx(wait: float) -> None:
+    """阶段 4：检查 nginx 托管的两个前端首页（8010 / 8011）及同源反向代理是否正常。"""
+    def fetch_html(url: str) -> tuple[int, str]:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                return resp.status, resp.read().decode("utf-8", errors="replace")
+        except Exception:
+            return 0, ""
+
+    if not wait_until(lambda: fetch_html(f"{USER_WEB}/")[0] == 200, wait):
+        fail(f"学员端 nginx 在 {wait:.0f} 秒内没有就绪（{USER_WEB}）")
+    status_u, html_u = fetch_html(f"{USER_WEB}/")
+    status_a, html_a = fetch_html(f"{ADMIN_WEB}/")
+    if status_u != 200 or "<div id=\"app\">" not in html_u:
+        fail(f"学员端首页异常（HTTP {status_u}）")
+    if status_a != 200 or "<div id=\"app\">" not in html_a:
+        fail(f"管理端首页异常（HTTP {status_a}）")
+    # 检查 SPA history 路由兜底（刷新二级路由返回 index.html）
+    if fetch_html(f"{USER_WEB}/courses")[0] != 200 or fetch_html(f"{ADMIN_WEB}/monitor")[0] != 200:
+        fail("nginx SPA 路由兜底失败（/courses 或 /monitor 非 200）")
+    # 检查同源反向代理：/edu/health、/customer/health、/ai/health
+    for label, url in [
+        ("学员端 /edu/health", f"{USER_WEB}/edu/health"),
+        ("学员端 /customer/health", f"{USER_WEB}/customer/health"),
+        ("管理端 /edu/health", f"{ADMIN_WEB}/edu/health"),
+        ("管理端 /customer/health", f"{ADMIN_WEB}/customer/health"),
+        ("管理端 /ai/health", f"{ADMIN_WEB}/ai/health"),
+    ]:
+        st, body = call("GET", url)
+        if st != 200 or not isinstance(body, dict) or body.get("status") != "ok":
+            fail(f"nginx 反向代理检查失败：{label} -> HTTP {st} {body}")
+    step("nginx 双前端（8010 / 8011）、SPA 路由兜底与 /edu /customer /ai 反向代理全部通过")
+
+
 def main() -> None:
     # 不依赖终端的编码：Windows 的 GBK 终端打不出 ✓ ✗，会让本该"干净失败"的地方抛异常。
     # 统一把输出设成 UTF-8（无法编码的字符用 ? 代替），在哪里运行都一样。
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="部署后冒烟测试")
     parser.add_argument("--skip-chat", action="store_true", help="只做健康检查，不跑聊天流程")
+    parser.add_argument("--skip-nginx", action="store_true", help="跳过 nginx（8010/8011）检查")
     parser.add_argument("--wait", type=float, default=60, help="等待服务就绪的最长秒数")
     args = parser.parse_args()
 
@@ -189,6 +226,8 @@ def main() -> None:
     check_health("customer-service", CUSTOMER, "customer-service", args.wait)
     if not args.skip_chat:
         check_chat_flow()
+    if not args.skip_nginx:
+        check_nginx(args.wait)
     print("冒烟测试全部通过")
 
 

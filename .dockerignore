@@ -1,0 +1,19 @@
+# 根目录 .dockerignore：仅对构建上下文为根目录的镜像生效（目前是 deploy/nginx/Dockerfile）。
+# edu-service / customer-service 各自的构建上下文是子目录，读的是各自目录下的 .dockerignore。
+# 这里把前端构建不需要的大目录和敏感文件全部排除，既加快上传构建上下文，也杜绝 .env 进入镜像。
+
+.git/
+.idea/
+.vscode/
+.venv/
+docs/
+edu-service/
+customer-service/
+ai-service/
+postgres/
+**/node_modules/
+**/dist/
+**/__pycache__/
+.env
+.env.*
+*.log

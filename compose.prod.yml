@@ -1,5 +1,5 @@
 # ═══════════════════════════════════════════════════════════════════
-# 服务器（生产）编排：PostgreSQL + Redis + edu-service + customer-service + mock AI
+# 服务器（生产）编排：PostgreSQL + Redis + edu-service + customer-service + mock AI + nginx（两前端）
 # ───────────────────────────────────────────────────────────────────
 # 对应：开发计划 M1.13、§10.2（部署布局）、§10.5（部署流程）、§10.6（共用服务器的防护规则）；
 #       CLAUDE.md"服务器"一节。
@@ -157,6 +157,35 @@ services:
       start_period: 15s
     ports:
       - "127.0.0.1:8002:8002"
+
+  # ─── nginx（阶段 4：托管学员端 8010 / 管理端 8011 + 反向代理后端 HTTP & WebSocket）───
+  # 前后端同源（/edu/、/customer/、/ai/），免 CORS；只有本容器对外暴露 8010 / 8011，后端保持 127.0.0.1。
+  # 公网访问前需在腾讯云安全组放行 TCP 8010 和 8011（开发计划 M4.9 / §10.2）。
+  nginx:
+    build:
+      context: .
+      dockerfile: deploy/nginx/Dockerfile
+      args:
+        IMAGE_REGISTRY: ${IMAGE_REGISTRY:-}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+    image: edu-nginx:${RELEASE_TAG:-latest}
+    restart: unless-stopped
+    # 防护规则 §10.6：nginx 内存上限 64m（实测静态托管 + 代理 < 20MB）
+    mem_limit: 64m
+    logging: *default-logging
+    depends_on:
+      edu-service:
+        condition: service_started
+      customer-service:
+        condition: service_started
+      mock-ai:
+        condition: service_started
+    environment:
+      # 阶段 3 接上真实 ai-service 后改为 ai-service:8002；当前编排默认指向 mock-ai:8002
+      AI_UPSTREAM: ${AI_UPSTREAM:-mock-ai:8002}
+    ports:
+      - "8010:8010"
+      - "8011:8011"
 
 volumes:
   edu_postgres:
