@@ -34,7 +34,10 @@ x-logging: &default-logging
 services:
   # ─── PostgreSQL 16 + pgvector ───
   postgres:
-    image: pgvector/pgvector:pg16
+    # IMAGE_REGISTRY 是可选的镜像源前缀（以 / 结尾），不设就从 Docker Hub 拉。
+    # 国内云服务器访问不了 Docker Hub，在服务器 .env 里设成 docker.m.daocloud.io/ 即可。
+    # 这样不用改 Docker 守护进程的配置（改配置要重启 Docker，会连带重启同机的其他项目）。
+    image: ${IMAGE_REGISTRY:-}pgvector/pgvector:pg16
     restart: unless-stopped
     mem_limit: 256m
     logging: *default-logging
@@ -58,7 +61,7 @@ services:
 
   # ─── Redis 7.4 ───
   redis:
-    image: redis:7.4-alpine
+    image: ${IMAGE_REGISTRY:-}redis:7.4-alpine
     restart: unless-stopped
     mem_limit: 64m
     logging: *default-logging
@@ -74,7 +77,11 @@ services:
 
   # ─── edu-service（业务服务）───
   edu-service:
-    build: ./edu-service
+    build:
+      context: ./edu-service
+      args:
+        # 同上：构建时拉取的基础镜像 python:3.13-slim 也走这个前缀
+        IMAGE_REGISTRY: ${IMAGE_REGISTRY:-}
     # 镜像名带上 release 标签：每个 release 各有一个镜像，回滚时直接换回旧镜像，不用重新构建
     image: edu-edu-service:${RELEASE_TAG:-latest}
     restart: unless-stopped

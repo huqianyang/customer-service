@@ -8,7 +8,10 @@
 # 这一层就走缓存），再拷贝代码，改代码后重新构建很快。
 # ═══════════════════════════════════════════════════════════════════
 
-FROM python:3.13-slim
+# 镜像源前缀（可选，以 / 结尾，如 docker.m.daocloud.io/）。国内服务器访问不了 Docker Hub 时用；
+# 不传就是空字符串，等价于 FROM python:3.13-slim。ARG 要写在 FROM 之前才能用在 FROM 里。
+ARG IMAGE_REGISTRY=
+FROM ${IMAGE_REGISTRY}python:3.13-slim
 
 # PYTHONDONTWRITEBYTECODE：不在容器里写 .pyc（镜像里的代码不会变，没必要）；
 # PYTHONUNBUFFERED：日志立即输出，不被缓冲，docker logs 才能实时看到；
