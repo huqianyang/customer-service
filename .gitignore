@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# 密钥与本地配置（绝不提交）
+.env
+.env.*
+!.env.example
+
+# 前端
+node_modules/
+user-frontend/dist/
+admin-frontend/dist/
+
+# IDE / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 本地数据与日志
+*.log
+
+# 文档（本地保留，不进仓库）
+docs/
