@@ -21,6 +21,15 @@ def get_now() -> datetime:
     return datetime.now(CST)
 
 
+def iso(value: datetime | None) -> str | None:
+    """时间戳转成接口输出格式：带 +08:00 的 ISO 8601 字符串（SPEC-02 §0.4），空值原样返回 None。
+
+    数据库里存的是 UTC，读出来的时区取决于连接设置；统一换算成北京时间再输出，
+    前端、AI 看到的时间就始终是同一种写法，例如 ``2026-11-02T10:21:00+08:00``。
+    """
+    return value.astimezone(CST).isoformat() if value is not None else None
+
+
 def today_of(now: datetime) -> date:
     """把"现在"换算成北京时间的日期（班次起止日期是按北京时间的"天"来算的）。"""
     return now.astimezone(CST).date()
