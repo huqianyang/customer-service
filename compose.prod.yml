@@ -1,5 +1,5 @@
 # ═══════════════════════════════════════════════════════════════════
-# 服务器（生产）编排：PostgreSQL + Redis + edu-service
+# 服务器（生产）编排：PostgreSQL + Redis + edu-service + customer-service + mock AI
 # ───────────────────────────────────────────────────────────────────
 # 对应：开发计划 M1.13、§10.2（部署布局）、§10.5（部署流程）、§10.6（共用服务器的防护规则）；
 #       CLAUDE.md"服务器"一节。
@@ -101,6 +101,62 @@ services:
       # 只绑定 127.0.0.1：公网访问不到；本机通过 SSH 隧道访问：
       #   ssh -L 8001:127.0.0.1:8001 root@42.192.76.246
       - "127.0.0.1:8001:8001"
+
+  # ─── customer-service（对话服务，阶段 2）───
+  customer-service:
+    build:
+      context: ./customer-service
+      args:
+        IMAGE_REGISTRY: ${IMAGE_REGISTRY:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    image: edu-customer-service:${RELEASE_TAG:-latest}
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mock-ai:
+        condition: service_started
+    environment:
+      # 对话库 customer_service 由 postgres/init.sql 在数据卷首次创建时建好；表由服务启动时自动创建
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-customer_service}:${POSTGRES_PASSWORD:?请在服务器 .env 里设置 POSTGRES_PASSWORD}@postgres:5432/customer_service
+      REDIS_URL: redis://redis:6379/0
+      # 与 edu-service 必须是同一个密钥，否则 edu-service 签发的令牌在这里验签失败
+      JWT_SECRET: ${JWT_SECRET:?请在服务器 .env 里设置 JWT_SECRET（三个后端必须一致）}
+      # 服务间内部令牌：customer-service 调 AI 服务时带上，AI 服务据此确认"调用方是 customer-service"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?请在服务器 .env 里设置 INTERNAL_SERVICE_TOKEN}
+      # 阶段 2 指向 mock AI；阶段 3 换成真实的 ai-service（http://ai-service:8002）
+      AI_SERVICE_URL: http://mock-ai:8002
+    ports:
+      # 只绑定 127.0.0.1，通过 SSH 隧道访问：ssh -L 8000:127.0.0.1:8000 root@42.192.76.246
+      - "127.0.0.1:8000:8000"
+
+  # ─── mock AI（阶段 2 的替身 AI，阶段 3 被真实的 ai-service 替换）───
+  # 和 customer-service 用同一个镜像（mock AI 就在 customer-service 的代码包里），只是启动命令不同。
+  mock-ai:
+    image: edu-customer-service:${RELEASE_TAG:-latest}
+    # 镜像由 customer-service 服务构建；这里禁止去远程拉取同名镜像（本地没有时应当报错，而不是去 Docker Hub 找）
+    pull_policy: never
+    command: ["python", "-m", "atguigu.mock_ai.app"]
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *default-logging
+    environment:
+      MOCK_AI_HOST: 0.0.0.0
+      MOCK_AI_PORT: "8002"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?请在服务器 .env 里设置 INTERNAL_SERVICE_TOKEN}
+    # 镜像里自带的健康检查是 customer-service 的（8000 端口），这里改成检查 mock AI 自己的 8002
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    ports:
+      - "127.0.0.1:8002:8002"
 
 volumes:
   edu_postgres:

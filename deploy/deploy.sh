@@ -85,17 +85,28 @@ cd "$remote_dir/current"
 # --build 在服务器上构建本 release 的镜像；RELEASE_TAG 决定镜像标签，便于回滚时直接复用旧镜像。
 RELEASE_TAG="$tag" docker compose -f compose.prod.yml --env-file "$remote_dir/.env" up -d --build
 
-# 冒烟：等 /health 正常，再请求一个真正查库的接口
-for _ in $(seq 1 "$timeout"); do
-  if curl -fsS "$health_url" >/dev/null 2>&1; then
-    curl -fsS "$smoke_url" >/dev/null
+# 冒烟检查。
+# 这个 release 自带 deploy/smoke.py（阶段 2 起）就运行它：检查各服务健康，并跑通聊天主流程
+# （发消息 → AI 回复 → 转人工 → 接入 → 结束）。没有它的老 release（阶段 1）走简单检查：
+# 等 /health 正常，再请求一个真正查库的接口。
+if [ -f deploy/smoke.py ]; then
+  if python3 deploy/smoke.py --wait "$timeout"; then
     echo "冒烟检查通过：$tag"
     exit 0
   fi
-  sleep 1
-done
-echo "冒烟检查失败：$health_url 在 ${timeout}s 内没有就绪" >&2
-RELEASE_TAG="$tag" docker compose -f compose.prod.yml --env-file "$remote_dir/.env" logs --tail=40 edu-service >&2 || true
+else
+  for _ in $(seq 1 "$timeout"); do
+    if curl -fsS "$health_url" >/dev/null 2>&1; then
+      curl -fsS "$smoke_url" >/dev/null
+      echo "冒烟检查通过：$tag"
+      exit 0
+    fi
+    sleep 1
+  done
+  echo "冒烟检查失败：$health_url 在 ${timeout}s 内没有就绪" >&2
+fi
+# 失败时把各服务最近的日志打出来，方便排查
+RELEASE_TAG="$tag" docker compose -f compose.prod.yml --env-file "$remote_dir/.env" logs --tail=40 >&2 || true
 exit 1
 REMOTE
 }
@@ -132,7 +143,7 @@ cat <<EOF
   1. git archive 打包该 tag 的已提交内容并上传（不含 .env、docs/）
   2. 服务器上解压，检查 $REMOTE_DIR/.env 已由你填好
   3. 切换 current 软链接，docker compose -f compose.prod.yml up -d --build（项目名 edu）
-  4. 冒烟检查 $HEALTH_URL；失败则自动回滚到上一个 release
+  4. 冒烟检查（运行 release 里的 deploy/smoke.py，或简单的 /health）；失败则自动回滚到上一个 release
 EOF
 confirm
 

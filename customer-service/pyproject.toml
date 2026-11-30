@@ -1,0 +1,51 @@
+# customer-service 的项目配置（uv 读取）。对应 SPEC-01 §3 技术栈。
+[project]
+name = "customer-service"
+version = "1.0.0"
+description = "对话服务：会话、轮次、转人工、实时推送"
+requires-python = ">=3.12"
+# 运行时依赖
+dependencies = [
+  "fastapi>=0.116.0",             # Web 框架（含 WebSocket）
+  "httpx>=0.28.1",                # 异步 HTTP 客户端：AI Worker 调用 ai-service
+  "psycopg[binary]>=3.2.9",       # PostgreSQL 驱动（SQLAlchemy 异步引擎也用它）
+  "pydantic-settings>=2.10.1",    # 读取环境变量 / .env 配置
+  "pyjwt>=2.10.1",                # JWT 解析与签发
+  "redis>=6.2.0",                 # Redis 客户端（发布/订阅，实时推送）
+  "sqlalchemy[asyncio]>=2.0.41",  # ORM（asyncio 额外依赖 greenlet）
+  "uvicorn[standard]>=0.35.0",    # ASGI 服务器（standard 含 websockets 等）
+]
+
+# 开发期依赖：uv sync 默认会装，生产镜像里不装
+[dependency-groups]
+dev = [
+  "pytest>=8.3.0",          # 测试框架
+  "pytest-asyncio>=1.0.0",  # 异步测试：所有测试共用一个事件循环（见下面 pytest 配置）
+  "pytest-cov>=7.1.0",      # 覆盖率统计
+  "ruff>=0.12.4",           # 代码风格检查
+]
+
+[tool.uv]
+# 这是"应用"不是"可安装的库"：不需要打包构建
+package = false
+
+[tool.pytest.ini_options]
+# 把工程根目录加入模块搜索路径，测试里才能 import atguigu
+pythonpath = ["."]
+testpaths = ["tests"]
+# 自动把 async def 的测试当作异步测试，不用每个都写 @pytest.mark.asyncio
+asyncio_mode = "auto"
+# 关键：测试和夹具全部跑在**同一个**事件循环里（session 级）。
+# 数据库连接池、Redis 连接、后台 Worker、被测的 uvicorn 服务都挂在这个循环上，
+# 不会出现"attached to a different loop"（老师代码注释里提到的那个崩溃）。
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.coverage.run]
+# SQLAlchemy 异步引擎把数据库调用放在 greenlet 里执行；不声明的话，coverage 追踪不到 greenlet 里的代码行，
+# 会把明明被测试执行过的 service 代码统计成"未覆盖"。
+concurrency = ["greenlet", "thread"]
