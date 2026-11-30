@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from edu_service.common.config import get_settings
 from edu_service.common.result import fail
 from edu_service.database import SessionLocal, init_db
-from edu_service.routers import auth, courses, me, orders
+from edu_service.routers import admin, auth, courses, me, orders, refunds, tickets
 from edu_service.seed import seed_demo_data
 
 logger = logging.getLogger("edu_service")
@@ -127,6 +127,9 @@ def create_app() -> FastAPI:
     app.include_router(courses.router)
     app.include_router(me.router)
     app.include_router(orders.router)
+    app.include_router(refunds.router)
+    app.include_router(tickets.router)
+    app.include_router(admin.router)
 
     return app
 

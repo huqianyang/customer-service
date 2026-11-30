@@ -1,0 +1,98 @@
+# ═══════════════════════════════════════════════════════════════════
+# 服务器（生产）编排：PostgreSQL + Redis + edu-service
+# ───────────────────────────────────────────────────────────────────
+# 对应：开发计划 M1.13、§10.2（部署布局）、§10.5（部署流程）、§10.6（共用服务器的防护规则）；
+#       CLAUDE.md"服务器"一节。
+#
+# 部署位置：/opt/edu-customer-service/current/（current 是指向某个 releases/<tag>/ 的软链接），
+# 由 deploy/deploy.sh 在服务器上执行：
+#   RELEASE_TAG=<tag> docker compose -f compose.prod.yml --env-file ../.env up -d --build
+# 密码、密钥写在服务器上的 /opt/edu-customer-service/.env（由用户自己填写，不进 git、不进部署包），
+# 模板见 deploy/server.env.example。
+#
+# 这台服务器上还有 sub2api、v2raya 在运行，也会有金融项目，所以这里有一组"硬性防护"：
+#   ① 每个容器都有内存上限      → 某个容器内存暴涨时，被限制的是它自己，不会拖垮同机的其他项目；
+#   ② 每个容器都有日志上限      → 日志不会写满磁盘；
+#   ③ 全部 restart: unless-stopped → 服务器或 Docker 重启后自动恢复；
+#   ④ 数据库和 Redis 不映射到宿主机 → 只在本项目的内部网络里可达，外界、其他项目都连不上；
+#   ⑤ 后端端口只绑定 127.0.0.1    → 公网访问不到，调试通过 SSH 隧道（阶段 4 起才由 nginx 对外）。
+# 同样重要的操作纪律（写在这里提醒）：禁止 docker system/volume/container/network prune；
+#   docker compose down 只在本项目目录执行且**不加 -v**（-v 会删数据卷，数据就没了）。
+# ═══════════════════════════════════════════════════════════════════
+
+# 编排项目名固定为 edu：容器、网络、数据卷都自动带 "edu" 前缀（edu-postgres-1、edu_postgres……），
+# 并且**换 release 时项目名不变，所以数据卷不变、数据不丢**。
+name: edu
+
+# 下面三个服务共用的日志上限：单个日志文件最大 10MB，最多保留 3 个，合计不超过 30MB。
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ─── PostgreSQL 16 + pgvector ───
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-customer_service}
+      # :? 的意思是"变量没设置就报错并终止"：忘记填服务器 .env 时直接失败，而不是悄悄用弱密码
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在服务器 .env 里设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-edu}
+    # 防护规则 §10.6：共享服务器上限制 PostgreSQL 的内存与连接数（演示数据量完全够用）
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=50"]
+    volumes:
+      - edu_postgres:/var/lib/postgresql/data
+      # 只在数据卷第一次初始化时执行：建 customer_service / ai_customer_service 两个库并启用 vector
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-customer_service} -d ${POSTGRES_DB:-edu}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # 故意没有 ports：数据库不对宿主机、更不对公网开放，只有同一编排网络里的服务能连
+
+  # ─── Redis 7.4 ───
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *default-logging
+    # AOF 持久化；maxmemory 比容器上限略低，到达上限时 Redis 自己按 LRU 淘汰，而不是被系统杀掉
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "48mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - edu_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ─── edu-service（业务服务）───
+  edu-service:
+    build: ./edu-service
+    # 镜像名带上 release 标签：每个 release 各有一个镜像，回滚时直接换回旧镜像，不用重新构建
+    image: edu-edu-service:${RELEASE_TAG:-latest}
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      EDU_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-customer_service}:${POSTGRES_PASSWORD:?请在服务器 .env 里设置 POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-edu}
+      # 三个后端必须用同一个 JWT_SECRET；演示默认值太短且公开，生产必须在 .env 里换成 32 字节以上的随机串
+      JWT_SECRET: ${JWT_SECRET:?请在服务器 .env 里设置 JWT_SECRET（三个后端必须一致）}
+      # 阶段 1–3 没有 nginx，前端还没部署；CORS 沿用默认的本地前端地址即可，阶段 4 再按域名调整
+    ports:
+      # 只绑定 127.0.0.1：公网访问不到；本机通过 SSH 隧道访问：
+      #   ssh -L 8001:127.0.0.1:8001 root@42.192.76.246
+      - "127.0.0.1:8001:8001"
+
+volumes:
+  edu_postgres:
+  edu_redis:

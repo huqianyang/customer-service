@@ -23,8 +23,9 @@
 """
 
 from collections.abc import Callable
+from typing import Annotated
 
-from fastapi import HTTPException
+from fastapi import Header, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,13 @@ from edu_service.models import IdempotencyRecord
 
 # key 最长 160 字符，与数据库列一致（SPEC-03）；超长由路由的参数校验拦截
 KEY_MAX_LENGTH = 160
+
+# 幂等键请求头（SPEC-02 §0.3），所有支持幂等的写接口在参数里声明它即可。
+# FastAPI 会把参数名里的下划线换成连字符，所以参数名写 ``idempotency_key`` 就对应 "Idempotency-Key"。
+IdempotencyKey = Annotated[
+    str | None,
+    Header(max_length=KEY_MAX_LENGTH, description="幂等键，前端每次打开表单生成一个 uuid"),
+]
 
 
 def _find_record(db: Session, key: str) -> IdempotencyRecord | None:

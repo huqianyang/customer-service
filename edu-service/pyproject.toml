@@ -20,6 +20,7 @@ dependencies = [
 dev = [
   "httpx2>=2.10.0",  # TestClient 依赖的 HTTP 客户端（starlette 已弃用旧 httpx 的用法）
   "pytest>=8.3.0",   # 测试框架
+  "pytest-cov>=7.1.0", # 覆盖率统计：uv run pytest --cov=edu_service --cov-report=term-missing
   "ruff>=0.12.4",    # 代码风格检查
 ]
 

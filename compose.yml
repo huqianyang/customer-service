@@ -1,16 +1,19 @@
 # ═══════════════════════════════════════════════════════════════════
-# 本地开发用基础设施：PostgreSQL（含 pgvector）+ Redis
+# 本地开发用：PostgreSQL（含 pgvector）+ Redis + edu-service
 # ───────────────────────────────────────────────────────────────────
-# 对应：SPEC-01 §7.1、开发计划 M0.2。
+# 对应：SPEC-01 §7.1、开发计划 M0.2（数据库与缓存）、M1.12（edu-service 容器化）。
 #
-# 本地开发时三个后端都用 `uv run` 直接在宿主机跑，这里只负责起数据库和缓存：
-#   docker compose up -d          # 启动（后台）
-#   docker compose ps             # 查看状态，两个容器都应是 healthy
-#   docker compose stop           # 停止但保留数据
-#   docker compose down           # 删除容器但保留数据卷（不要加 -v，否则数据全没了）
+#   docker compose up -d postgres redis   # 只起数据库和缓存（后端在宿主机用 uv run 跑时用这个）
+#   docker compose up -d --build          # 连 edu-service 一起构建并启动（SPEC-01 §7.2 第 1 步）
+#   docker compose ps                     # 查看状态，容器都应是 healthy
+#   docker compose stop                   # 停止但保留数据
+#   docker compose down                   # 删除容器但保留数据卷（不要加 -v，否则数据全没了）
 #
-# edu-service 的容器化在 M1.12 加入；服务器上用的 compose.prod.yml 在 M1.13 另写，
-# 那份会带内存上限、日志上限、自动重启等防护（开发计划 §10.6），本地开发不需要。
+# edu-service 有两种跑法，二选一，不要同时开（都占宿主机 8001 端口）：
+#   · 容器：下面的 edu-service 服务；
+#   · 宿主机：cd edu-service && uv run python -m edu_service.server。
+# customer-service、ai-service 本地用 uv run 开发，不在这里。
+# 服务器上用的 compose.prod.yml（M1.13）另写，带内存上限、日志上限等防护（开发计划 §10.6）。
 # ═══════════════════════════════════════════════════════════════════
 
 # 编排项目名。容器、网络、数据卷都会自动带上 "edu" 前缀，
@@ -67,6 +70,25 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # ─── edu-service（业务服务，:8001）───
+  # 对应 SPEC-01 §7.1：build + depends_on postgres healthy。镜像定义见 edu-service/Dockerfile。
+  edu-service:
+    build: ./edu-service
+    container_name: edu-edu-service
+    depends_on:
+      postgres:
+        # 等数据库真正能接受连接（healthcheck 通过）再启动，否则启动时建表会因连不上而失败
+        condition: service_healthy
+    environment:
+      # 容器内用服务名 postgres 访问数据库（compose 网络里的主机名），不是宿主机的 127.0.0.1
+      EDU_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-customer_service}:${POSTGRES_PASSWORD:-customer_service}@postgres:5432/${POSTGRES_DB:-edu}
+      # JWT 密钥必须和另两个后端一致；本地默认值只适合演示
+      JWT_SECRET: ${JWT_SECRET:-edu-secret}
+      # API_HOST 已在镜像里设为 0.0.0.0，这里不用重复
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
 
 # 声明上面用到的命名数据卷，实际名字是 "edu_postgres"、"edu_redis"（带项目名前缀）。
 volumes:

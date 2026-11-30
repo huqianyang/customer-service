@@ -18,14 +18,13 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from edu_service.common.auth import Principal, require_user
-from edu_service.common.clock import get_now, iso, today_of
-from edu_service.common.cohorts import RECORDED, cohort_status
-from edu_service.common.idempotency import KEY_MAX_LENGTH, run_idempotent
+from edu_service.common.clock import get_now, iso
+from edu_service.common.idempotency import IdempotencyKey, run_idempotent
 from edu_service.common.labels import (
     CHANNEL_LABELS,
     ITEM_STATUS_LABELS,
@@ -33,33 +32,17 @@ from edu_service.common.labels import (
     PAYMENT_STATUS_LABELS,
 )
 from edu_service.common.orders import derive_order_status
-from edu_service.common.refund_rules import RefundFacts, check_refundable
+from edu_service.common.refund_facts import build_refund_facts
+from edu_service.common.refund_rules import check_refundable
 from edu_service.common.result import fail, money, ok
-from edu_service.common.study import completed_videos, percent, session_stats
 from edu_service.database import get_db
-from edu_service.models import (
-    Cohort,
-    Enrollment,
-    Order,
-    OrderItem,
-    Payment,
-    RefundRequest,
-)
+from edu_service.models import Order, OrderItem, Payment
 
 router = APIRouter(prefix="/api/v1/orders", tags=["订单与支付"])
 
 DbSession = Annotated[Session, Depends(get_db)]
 Me = Annotated[Principal, Depends(require_user)]
 Now = Annotated[datetime, Depends(get_now)]
-# 幂等键请求头（SPEC-02 §0.3）。FastAPI 会把参数名里的下划线换成连字符，对应 "Idempotency-Key"。
-IdempotencyKey = Annotated[
-    str | None,
-    Header(max_length=KEY_MAX_LENGTH, description="幂等键，前端每次打开表单生成一个 uuid"),
-]
-
-# 进行中的退费单状态：这两种会占用"同一明细只能有一个进行中退费单"的名额（SPEC-03 部分唯一索引）
-OPEN_REFUND_STATUSES = ("pending", "approved")
-
 
 # ═════════════════ 订单数据组装 ═════════════════
 
@@ -67,8 +50,8 @@ OPEN_REFUND_STATUSES = ("pending", "approved")
 def build_order_payloads(db: Session, orders: list[Order], now: datetime) -> list[dict]:
     """把一批订单转成接口返回的 ``Order`` 结构（SPEC-02 §1.4），每个明细带上能否退费的结论。
 
-    为避免"每个明细各查几次库"，先把整批订单需要的数据一次性查好再逐个判断：
-    明细、班次、报名、进行中的退费单、录播的视频统计，各一条 SQL。
+    为避免"每个明细各查几次库"，整批订单的明细一次查出，能否退费的事实也批量查好
+    （见 common/refund_facts.py）。
 
     参数:
         orders: 订单列表（顺序即输出顺序）。
@@ -76,53 +59,17 @@ def build_order_payloads(db: Session, orders: list[Order], now: datetime) -> lis
     """
     if not orders:
         return []
-    order_ids = [o.id for o in orders]
     items = db.scalars(
-        select(OrderItem).where(OrderItem.order_id.in_(order_ids)).order_by(OrderItem.id)
+        select(OrderItem)
+        .where(OrderItem.order_id.in_([o.id for o in orders]))
+        .order_by(OrderItem.id)
     ).all()
-    item_ids = [i.id for i in items]
-    cohorts = {
-        c.id: c
-        for c in db.scalars(select(Cohort).where(Cohort.id.in_({i.cohort_id for i in items})))
-    }
-    enrollments = {
-        e.order_item_id: e
-        for e in db.scalars(select(Enrollment).where(Enrollment.order_item_id.in_(item_ids)))
-    }
-    # 每个明细进行中的退费单（唯一索引保证每个明细最多一条）
-    open_refunds = {
-        r.order_item_id: (r.id, r.refund_status)
-        for r in db.scalars(
-            select(RefundRequest).where(
-                RefundRequest.order_item_id.in_(item_ids),
-                RefundRequest.refund_status.in_(OPEN_REFUND_STATUSES),
-            )
-        )
-    }
-    # 录播班次的视频进度（规则 R5 用）：看完的视频数 ÷ 视频总数
-    recorded = [e for e in enrollments.values() if cohorts[e.cohort_id].delivery_mode == RECORDED]
-    totals = session_stats(db, [e.cohort_id for e in recorded], now)
-    done = completed_videos(db, [e.id for e in recorded])
-    video_percent = {
-        e.order_item_id: percent(done.get(e.id, 0), totals.get(e.cohort_id, {}).get("videos", 0))
-        for e in recorded
-    }
+    # 每个明细"能不能退"的结论：事实的查询与规则判断都在公共模块，退费接口用的是同一份
+    facts = build_refund_facts(db, list(items), now)
 
-    today = today_of(now)
     items_by_order: dict[str, list[dict]] = {}
     for item in items:
-        cohort = cohorts[item.cohort_id]
-        refundable, reason = check_refundable(
-            RefundFacts(
-                item_status=item.item_status,
-                delivery_mode=cohort.delivery_mode,
-                cohort_status=cohort_status(
-                    cohort.delivery_mode, cohort.start_date, cohort.end_date, today
-                ),
-                open_refund=open_refunds.get(item.id),
-                video_progress_percent=video_percent.get(item.id, 0),
-            )
-        )
+        refundable, reason = check_refundable(facts[item.id])
         items_by_order.setdefault(item.order_id, []).append(
             {
                 "id": item.id,
@@ -150,7 +97,7 @@ def build_order_payloads(db: Session, orders: list[Order], now: datetime) -> lis
     ]
 
 
-def _lookup_for_read(db: Session, order_id: str, user_id: str) -> tuple[Order | None, dict | None]:
+def lookup_own_order(db: Session, order_id: str, user_id: str) -> tuple[Order | None, dict | None]:
     """读接口的订单归属检查：返回 (订单, 失败响应)，二者必有一个为 None。
 
     不存在 → ``ORDER_NOT_FOUND``；属于别人 → ``ORDER_FORBIDDEN``（SPEC-02 §1.4、A-E-04）。
@@ -184,7 +131,7 @@ def get_order(order_id: str, db: DbSession, me: Me, now: Now):
 
     失败: ``ORDER_NOT_FOUND``、``ORDER_FORBIDDEN``。
     """
-    order, error = _lookup_for_read(db, order_id, me.user_id)
+    order, error = lookup_own_order(db, order_id, me.user_id)
     if error:
         return error
     payload = build_order_payloads(db, [order], now)[0]
@@ -194,7 +141,7 @@ def get_order(order_id: str, db: DbSession, me: Me, now: Now):
 @router.get("/{order_id}/payments")
 def list_payments(order_id: str, db: DbSession, me: Me):
     """订单的支付记录：金额、渠道、状态、支付时间（SPEC-02 §1.4）。失败码同订单详情。"""
-    order, error = _lookup_for_read(db, order_id, me.user_id)
+    order, error = lookup_own_order(db, order_id, me.user_id)
     if error:
         return error
     payments = db.scalars(

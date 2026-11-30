@@ -79,6 +79,24 @@ PAYMENT_STATUS_LABELS: dict[str, str] = {
     "refunded": "已退款",
 }
 
+# 服务工单的类型、优先级、状态（SPEC-02 §1.6、SPEC-04 §7）
+TICKET_TYPE_LABELS: dict[str, str] = {
+    "after_sales": "售后",
+    "complaint": "投诉",
+    "refund": "退费",
+}
+TICKET_PRIORITY_LABELS: dict[str, str] = {
+    "low": "低",
+    "medium": "中",
+    "high": "高",
+    "urgent": "紧急",
+}
+TICKET_STATUS_LABELS: dict[str, str] = {
+    "pending": "待处理",
+    "in_progress": "处理中",
+    "closed": "已关闭",
+}
+
 # 退费类型（SPEC-02 §1.5：refund_type 的 4 个取值）
 REFUND_TYPE_LABELS: dict[str, str] = {
     "personal_reason": "个人原因",

@@ -8,6 +8,8 @@ wheels/
 .venv/
 .pytest_cache/
 .ruff_cache/
+.coverage
+htmlcov/
 
 # 密钥与本地配置（绝不提交）
 .env
