@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from edu_service.common.config import get_settings
 from edu_service.common.result import fail
+from edu_service.routers import auth
 
 logger = logging.getLogger("edu_service")
 
@@ -59,6 +60,8 @@ def create_app() -> FastAPI:
     @app.get("/health")
     def health():
         return {"status": "ok", "service": "edu-service"}
+
+    app.include_router(auth.router)
 
     return app
 
