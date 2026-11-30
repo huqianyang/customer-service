@@ -11,7 +11,8 @@ a:hover { text-decoration: underline; }
 .logo { font-weight: bold; color: var(--pri); }
 .user { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--sub); }
 .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--fill2); display: inline-block; flex: none; }
-.admin { display: grid; grid-template-columns: 180px 1fr; min-height: calc(100vh - 57px); }
+.admin { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: calc(100vh - 57px); }
+.admin main { min-width: 0; overflow-x: auto; }
 .admin-nav { background: var(--fill); border-right: 1px solid var(--line); padding: 12px 0; }
 .admin-nav a { display: block; padding: 8px 18px; color: var(--ink); }
 .admin-nav a:hover { text-decoration: none; background: var(--fill2); }
@@ -46,8 +47,16 @@ pre { background: var(--fill); padding: 8px; font-size: 12px; overflow: auto; ma
 .radio { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); padding: 10px; margin-bottom: 8px; cursor: pointer; border-radius: 6px; background: var(--paper); }
 .radio.on { border-color: var(--pri); }
 
-/* 工作台：三栏（待处理列表 / 会话 / 工单信息） */
-.work { display: grid; grid-template-columns: 280px 1fr 260px; height: calc(100vh - 57px); }
+/* 工作台：三栏（待处理列表 / 会话 / 工单信息）；窄屏自动收窄左右栏避免裁切 */
+.work { display: grid; grid-template-columns: minmax(200px, 260px) minmax(280px, 1fr) minmax(200px, 240px); height: calc(100vh - 57px); }
+.work > * { min-width: 0; }
+.runs-grid { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.runs-grid > * { min-width: 0; }
+@media (max-width: 960px) {
+  .admin { grid-template-columns: 140px minmax(0, 1fr); }
+  .runs-grid { grid-template-columns: 1fr; }
+  .g4 { grid-template-columns: repeat(2, 1fr); }
+}
 .queue { border-right: 1px solid var(--line); overflow: auto; background: var(--paper); }
 .queue-item { border-bottom: 1px solid var(--line); padding: 10px 12px; cursor: pointer; }
 .queue-item:hover { background: #fafafa; }

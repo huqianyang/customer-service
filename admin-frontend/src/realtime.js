@@ -11,10 +11,14 @@ import { CUSTOMER_URL } from './api.js'
 /** 重连间隔（毫秒），SPEC-02 §2.4。 */
 export const RECONNECT_MS = 3000
 
-/** http(s) 地址换成 ws(s)；部署同源时 CUSTOMER_URL 为空，用页面自己的 origin。 */
-export function wsUrl() {
-  const base = CUSTOMER_URL || window.location.origin
-  return base.replace(/^http/, 'ws') + '/api/v1/realtime'
+/**
+ * http(s) 地址换成 ws(s)：
+ * - 本地开发：CUSTOMER_URL 是完整地址（http://127.0.0.1:8000）；
+ * - 生产同源部署：CUSTOMER_URL 是相对前缀（如 /customer 或空串），拼在 window.location.origin 后面。
+ */
+export function wsUrl(base = CUSTOMER_URL) {
+  const full = base.startsWith('http') ? base : window.location.origin + base
+  return full.replace(/^http/, 'ws') + '/api/v1/realtime'
 }
 
 /**

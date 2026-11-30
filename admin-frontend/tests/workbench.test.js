@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import Workbench from '../src/pages/Workbench.vue'
-import { RECONNECT_MS } from '../src/realtime.js'
+import { RECONNECT_MS, wsUrl } from '../src/realtime.js'
 import { saveSession, clearSession } from '../src/auth.js'
 import { mockFetch, FakeWS } from './helpers.js'
 
@@ -50,6 +50,11 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('Workbench 客服工作台', () => {
+  it('wsUrl 支持完整地址与生产反向代理相对前缀', () => {
+    expect(wsUrl('http://127.0.0.1:8000')).toBe('ws://127.0.0.1:8000/api/v1/realtime')
+    expect(wsUrl('/customer')).toBe(window.location.origin.replace(/^http/, 'ws') + '/customer/api/v1/realtime')
+  })
+
   it('列出待处理会话并显示排队 / 已接入标签；连接 WebSocket 时第一帧发 token', async () => {
     setup()
     const w = await mountWb()

@@ -104,7 +104,7 @@ onMounted(loadList)
 
     <div v-if="listError" class="alert err" style="margin-bottom: 12px">{{ listError }}</div>
 
-    <div class="grid" style="grid-template-columns: 360px 1fr; align-items: start">
+    <div class="runs-grid">
       <!-- 左侧：最近运行列表 -->
       <div class="box" style="padding: 0; overflow: hidden" data-testid="run-list">
         <div class="row" style="padding: 10px 14px; border-bottom: 1px solid var(--line)">

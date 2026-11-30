@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import ChatWidget from '../src/components/ChatWidget.vue'
-import { chat, openChat, resetChat, sendText, sendObject, resend, mergeHistory, handleEvent, RECONNECT_MS } from '../src/chatStore.js'
+import { chat, openChat, resetChat, sendText, sendObject, resend, mergeHistory, handleEvent, wsUrl, RECONNECT_MS } from '../src/chatStore.js'
 import { mockFetch, ok, makeRouter } from './helpers.js'
 import { saveSession, clearSession } from '../src/auth.js'
 
@@ -56,6 +56,13 @@ afterEach(() => {
 })
 
 describe('mergeHistory', () => {
+  it('wsUrl 支持完整地址与生产反向代理相对前缀', () => {
+    expect(wsUrl('http://127.0.0.1:8000')).toBe('ws://127.0.0.1:8000/api/v1/realtime')
+    expect(wsUrl('https://demo.example.com')).toBe('wss://demo.example.com/api/v1/realtime')
+    expect(wsUrl('/customer')).toBe(window.location.origin.replace(/^http/, 'ws') + '/customer/api/v1/realtime')
+    expect(wsUrl('')).toBe(window.location.origin.replace(/^http/, 'ws') + '/api/v1/realtime')
+  })
+
   it('服务端为准，本地独有消息追加在后，同 id 不重复', () => {
     const local = [{ message_id: 'a', role: 'USER', type: 'text', content: { text: 'local-a' } }, { message_id: 'b', role: 'USER', type: 'text', content: {} }]
     const r = mergeHistory([userMsg('a', 'server-a')], local)

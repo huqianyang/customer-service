@@ -92,10 +92,14 @@ export async function loadHistory() {
   }
 }
 
-/** 把 customer-service 的 http(s) 地址换成 ws(s) 地址。开发时 CUSTOMER_URL 是完整地址；部署同源时为空，用页面自己的 host。 */
-export function wsUrl() {
-  const base = CUSTOMER_URL || window.location.origin
-  return base.replace(/^http/, 'ws') + '/api/v1/realtime'
+/**
+ * 把 customer-service 的地址换成 ws(s) 地址。
+ * - 本地开发：CUSTOMER_URL 是完整地址（如 http://127.0.0.1:8000），直接把 http 换成 ws；
+ * - 生产同源部署：CUSTOMER_URL 是相对前缀（如 /customer 或空串），拼在 window.location.origin 后面再换协议。
+ */
+export function wsUrl(base = CUSTOMER_URL) {
+  const full = base.startsWith('http') ? base : window.location.origin + base
+  return full.replace(/^http/, 'ws') + '/api/v1/realtime'
 }
 
 /** 处理 WebSocket 推来的一个事件（SPEC-02 §2.4 事件格式）。 */
