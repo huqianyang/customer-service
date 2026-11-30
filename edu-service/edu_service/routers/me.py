@@ -33,6 +33,11 @@ from edu_service.common.labels import (
     SUBMIT_STATUS_LABELS,
 )
 from edu_service.common.result import fail, ok
+
+# 学习统计的查询放在公共模块（订单接口判断录播视频进度时也要用），这里沿用原来的私有名字
+from edu_service.common.study import completed_videos as _completed_videos
+from edu_service.common.study import percent as _percent
+from edu_service.common.study import session_stats as _session_stats
 from edu_service.database import get_db
 from edu_service.models import (
     Attendance,
@@ -99,39 +104,6 @@ def _scope_cohort_ids(db: Session, user_id: str, cohort_id: str | None):
     ).all()
     return list(ids), None
 
-
-def _session_stats(db: Session, cohort_ids: list[str], now: datetime) -> dict[str, dict]:
-    """每个班次的课次统计：总课次数、已上课次数、有视频的课次数。一条 SQL 统计所有班次。
-
-    "已上" = 开始时间早于现在的课次，不论是否出勤（SPEC-04 §5.2、§8）。
-    ``func.count().filter(条件)`` 对应 SQL 的 ``COUNT(*) FILTER (WHERE 条件)``：条件计数。
-    """
-    rows = db.execute(
-        select(
-            CohortSession.cohort_id,
-            func.count(),
-            func.count().filter(CohortSession.start_at < now),
-            func.count().filter(CohortSession.has_video),
-        )
-        .where(CohortSession.cohort_id.in_(cohort_ids))
-        .group_by(CohortSession.cohort_id)
-    ).all()
-    return {cid: {"total": t, "done": d, "videos": v} for cid, t, d, v in rows}
-
-
-def _completed_videos(db: Session, enrollment_ids: list[str]) -> dict[str, int]:
-    """每个报名已看完的视频数（completed=true，即单个视频进度 ≥ 90%）。"""
-    rows = db.execute(
-        select(VideoProgress.enrollment_id, func.count())
-        .where(VideoProgress.enrollment_id.in_(enrollment_ids), VideoProgress.completed)
-        .group_by(VideoProgress.enrollment_id)
-    ).all()
-    return dict(rows)
-
-
-def _percent(part: int, whole: int) -> int:
-    """百分比，向下取整；分母为 0 时按 0 处理（SPEC-04 §8：取整）。"""
-    return part * 100 // whole if whole else 0
 
 
 def _progress_percent(

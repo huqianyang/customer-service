@@ -146,6 +146,18 @@ def app(test_engine) -> FastAPI:
 
 
 @pytest.fixture()
+def write_client(app, db) -> TestClient:
+    """给"会修改数据"的接口测试用的客户端：接口与测试共用 ``db`` 夹具的同一个事务。
+
+    普通的 ``client`` 每个请求自己开会话并真实提交，写进测试库就收不回了，会污染其他测试。
+    这里把 ``get_db`` 换成"直接返回 db 夹具的会话"：接口里的 commit 只提交到保存点，
+    测试结束时外层事务整体回滚，数据库恢复原样；测试代码也能用同一个会话直接查看写入结果。
+    """
+    app.dependency_overrides[get_db] = lambda: db
+    return TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.fixture()
 def client(app) -> TestClient:
     """HTTP 测试客户端：不起真实服务器，直接在进程内调用 app。
 
