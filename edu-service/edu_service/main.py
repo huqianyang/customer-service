@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from edu_service.common.config import get_settings
 from edu_service.common.result import fail
 from edu_service.database import SessionLocal, init_db
-from edu_service.routers import auth
+from edu_service.routers import auth, courses
 from edu_service.seed import seed_demo_data
 
 logger = logging.getLogger("edu_service")
@@ -124,6 +124,7 @@ def create_app() -> FastAPI:
 
     # 挂载路由。后续模块的 courses / me / orders / refunds / tickets / admin 都在这里追加。
     app.include_router(auth.router)
+    app.include_router(courses.router)
 
     return app
 

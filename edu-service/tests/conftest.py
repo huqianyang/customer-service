@@ -26,10 +26,12 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from edu_service.common.clock import get_now
 from edu_service.common.config import get_settings
 from edu_service.database import get_db, init_db
 from edu_service.main import create_app
 from edu_service.seed import seed_demo_data
+from edu_service.seed.learning import now_of
 
 # 测试库名（SPEC-06 §1）。和开发库 edu 分开，测试怎么删建都不影响开发数据。
 TEST_DB_NAME = "edu_test"
@@ -138,6 +140,8 @@ def app(test_engine) -> FastAPI:
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    # 把"现在"固定在种子日期当天中午，班次状态、已上课次数等才不会随真实时间漂移
+    app.dependency_overrides[get_now] = lambda: now_of(SEED_TODAY)
     return app
 
 

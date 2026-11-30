@@ -30,12 +30,15 @@
 
 import random
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from edu_service.common.clock import (
+    CST,  # 北京时间：种子里所有"几点几分"都按它写，入库后统一换算成 UTC
+)
 from edu_service.models import (
     Attendance,
     Cohort,
@@ -49,10 +52,6 @@ from edu_service.models import (
     VideoProgress,
 )
 from edu_service.seed.cohorts import LIVE, OFFLINE, RECORDED, session_count, session_offset_days
-
-# 平台用北京时间（SPEC-02 §0.4 示例带 +08:00），种子里所有"几点几分"都按这个时区写，
-# 入库后 PostgreSQL 的 timestamptz 会统一换算成 UTC 存储，不影响比较。
-CST = timezone(timedelta(hours=8))
 
 # 各授课方式的上课时刻（时, 分）和每节时长（分钟）
 SESSION_TIME = {LIVE: (19, 30), OFFLINE: (9, 0), RECORDED: (21, 0)}

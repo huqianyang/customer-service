@@ -41,6 +41,15 @@ def tool_result(
     }
 
 
+def money(value) -> float:
+    """金额转成 JSON 数字（SPEC-02 §0.4：金额是 JSON number）。
+
+    数据库里金额是 Decimal（精确），序列化给前端时才转成 float；``2280.00`` 会输出成 ``2280.0``，
+    保留两位小数的显示由前端负责。所有计算都应在转换之前用 Decimal 完成，不要对 float 做金额运算。
+    """
+    return float(value)
+
+
 def ok(message: str, data: Any = None, code: str = "OK") -> dict:
     """成功响应的快捷写法。``code`` 默认 ``OK``，
     少数成功场景有专门的码（如重复取消返回 ``ALREADY_CANCELLED``，仍然 success=true）。"""

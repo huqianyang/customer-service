@@ -40,12 +40,8 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from edu_service.common.cohorts import LIVE, OFFLINE, RECORDED  # 授课方式常量，定义在公共模块
 from edu_service.models import Cohort, Course, CourseModule
-
-# 授课方式的取值（PRD §5.1），写成常量避免到处手敲字符串
-LIVE = "online_live"
-RECORDED = "online_recorded"
-OFFLINE = "offline_face_to_face"
 
 # 班次状态（只在本模块内部用来描述"这个班次要生成成什么状态"）
 FINISHED = "finished"  # 已结课

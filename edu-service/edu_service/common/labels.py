@@ -4,9 +4,23 @@
     SPEC-02 §0.4 规定：每个状态字段同时返回 ``xxx_status``（英文码）和 ``xxx_status_label``（中文）。
     各接口、种子数据、工单正文都要用到这些中文名，统一放在这里，避免同一个词在多处各写一份而不一致。
 
-本文件会随模块逐步补充：M1.5 先放种子数据生成工单正文要用的"退费类型"；
+本文件会随模块逐步补充：M1.5 放了种子数据生成工单正文要用的"退费类型"，M1.6 加入授课方式和班次状态；
 订单、报名、退费、工单等状态的中文名在后面的接口模块里陆续加入。
 """
+
+# 授课方式（课程、班次都用；SPEC-02 §1.2 示例里的 delivery_mode_label）
+DELIVERY_MODE_LABELS: dict[str, str] = {
+    "online_live": "直播",
+    "online_recorded": "录播",
+    "offline_face_to_face": "线下",
+}
+
+# 班次状态（由日期计算，见 common/cohorts.py）
+COHORT_STATUS_LABELS: dict[str, str] = {
+    "upcoming": "未开班",
+    "ongoing": "进行中",
+    "finished": "已结课",
+}
 
 # 退费类型（SPEC-02 §1.5：refund_type 的 4 个取值）
 REFUND_TYPE_LABELS: dict[str, str] = {
