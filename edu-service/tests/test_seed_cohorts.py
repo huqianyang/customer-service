@@ -3,17 +3,18 @@
 对应：开发计划 M1.4 验收"每门课 1–3 个班次"，以及 SPEC-03 场景表里依赖的固定班次。
 
 日期基准固定为 TODAY（不用真实的当天），所以期望值写死也不会随时间变化。
-和课程测试一样，每个用例在 ``db`` 夹具的事务里导入，结束后整体回滚。
+测试库在会话开始时已按这个日期导入了完整种子，用例直接读取；
+"相对今天""可重复"这两个用例需要导入两次，用 ``scratch_engine``（空库）+ 重置函数。
 """
 
 from collections import Counter
 from datetime import date
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from edu_service.models import Cohort, Course
-from edu_service.seed import seed_demo_data
 from edu_service.seed.cohorts import (
     LIVE,
     OFFLINE,
@@ -23,16 +24,14 @@ from edu_service.seed.cohorts import (
     season_of,
     session_offset_days,
 )
-
-TODAY = date(2026, 11, 28)  # 与 PRD 的文档日期一致，测试里的"今天"
+from edu_service.seed.reset import reset_demo_data
+from tests.conftest import SEED_TODAY as TODAY  # 与 PRD 的文档日期一致，测试里的"今天"
 
 
 @pytest.fixture()
 def seeded(db):
-    """在回滚会话里导入课程目录 + 班次，返回会话。"""
-    db.commit = db.flush  # seed_demo_data 内部会 commit，测试里改成只 flush，保持可回滚
-    stats = seed_demo_data(db, today=TODAY)
-    assert stats["cohorts"] == 621
+    """返回测试库的会话（库里已按 TODAY 导入完整种子，共 621 个班次）。"""
+    assert db.scalar(select(func.count()).select_from(Cohort)) == 621
     return db
 
 
@@ -152,25 +151,18 @@ def test_upcoming_cohorts_start_within_45_days(seeded):
     assert all(7 <= (c.start_date - TODAY).days <= 45 for c in upcoming)
 
 
-def test_dates_are_relative_to_today(db):
+def test_dates_are_relative_to_today(scratch_engine):
     """日期基准生效：把"今天"往后挪 10 天，每个班次的开班日也整体后挪 10 天，状态不变。
 
     这是"相对今天生成"的核心保证——演示环境任何时候重新导入，数据都自洽。
+    用重置函数在同一个空库里先后按两个日期导入。
     """
-    db.commit = db.flush
-    seed_demo_data(db, today=TODAY)
-    first = {c.id: c.start_date for c in db.scalars(select(Cohort))}
-    # 清空后再用另一个"今天"重新导入（按外键顺序：先删依赖别人的表）
-    from sqlalchemy import delete
-
-    from edu_service.models import CourseCategory, CourseModule
-
-    for model in (Cohort, CourseModule, Course, CourseCategory):  # 按外键顺序清空
-        db.execute(delete(model))
-    db.flush()
-    later = date(2026, 12, 8)
-    seed_demo_data(db, today=later)
-    second = {c.id: c.start_date for c in db.scalars(select(Cohort))}
+    reset_demo_data(scratch_engine, today=TODAY)
+    with Session(scratch_engine) as db:
+        first = {c.id: c.start_date for c in db.scalars(select(Cohort))}
+    reset_demo_data(scratch_engine, today=date(2026, 12, 8))
+    with Session(scratch_engine) as db:
+        second = {c.id: c.start_date for c in db.scalars(select(Cohort))}
     assert first.keys() == second.keys()
     # 随机偏移（已结课 14–60 天等）只依赖班次 ID 与种子，不依赖 today，所以平移量恒为 10 天
     assert {(second[k] - first[k]).days for k in first} == {10}
@@ -192,10 +184,12 @@ def test_scenario_cohort_0003(seeded):
     assert sessions_done(c) == 8
 
 
-def test_scenario_cohort_0010_recorded(seeded):
-    """COHORT_0010：COURSE_0004 的录播常开班（ORDER_0005 的录播场景，原 SPEC 写的 0011）。"""
-    c = seeded.get(Cohort, "COHORT_0010")
-    assert (c.course_id, c.delivery_mode) == ("COURSE_0004", RECORDED)
+def test_scenario_cohort_0341_recorded(seeded):
+    """COHORT_0341：COURSE_0117（考研英语冲刺抢分班）的录播常开班（ORDER_0005 的录播场景，
+    原 SPEC 写的 0011，原型里的"雅思冲刺班"在课程表中不存在，已与用户确认改用此课）。"""
+    c = seeded.get(Cohort, "COHORT_0341")
+    assert (c.course_id, c.delivery_mode) == ("COURSE_0117", RECORDED)
+    assert seeded.get(Course, "COURSE_0117").name == "考研英语冲刺抢分班"
 
 
 def test_scenario_cohort_0066_offline_finished(seeded):
@@ -233,27 +227,20 @@ def test_cohort_names_unique_within_course(seeded):
     assert max(names.values()) == 1
 
 
-def test_generation_is_deterministic(db):
+def test_generation_is_deterministic(scratch_engine):
     """同一种子、同一日期基准，两次生成的班次完全一致（含随机选出的老师、校区、名额）。"""
-    db.commit = db.flush
-    seed_demo_data(db, today=TODAY)
-    snapshot = [
-        (c.id, c.name, c.start_date, c.teacher_name, c.head_teacher_name, c.campus_name, c.capacity)
-        for c in db.scalars(select(Cohort).order_by(Cohort.id))
-    ]
-    from sqlalchemy import delete
 
-    from edu_service.models import CourseCategory, CourseModule
+    def snapshot():
+        with Session(scratch_engine) as db:
+            return [
+                (c.id, c.name, c.start_date, c.teacher_name, c.head_teacher_name, c.campus_name, c.capacity)
+                for c in db.scalars(select(Cohort).order_by(Cohort.id))
+            ]
 
-    for model in (Cohort, CourseModule, Course, CourseCategory):
-        db.execute(delete(model))
-    db.flush()
-    seed_demo_data(db, today=TODAY)
-    again = [
-        (c.id, c.name, c.start_date, c.teacher_name, c.head_teacher_name, c.campus_name, c.capacity)
-        for c in db.scalars(select(Cohort).order_by(Cohort.id))
-    ]
-    assert snapshot == again
+    reset_demo_data(scratch_engine, today=TODAY)
+    first = snapshot()
+    reset_demo_data(scratch_engine, today=TODAY)
+    assert first == snapshot()
 
 
 def test_plan_for_course_rules():

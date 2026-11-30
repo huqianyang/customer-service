@@ -122,8 +122,9 @@ def test_demo_token_invalid_role_is_422(client):
 def test_demo_users_only_lists_learners_and_is_public(client):
     """演示学员列表是公开接口（登录页还没有 token），且只列 user_ 账号。
 
-    前置：基础数据有 user_001、user_002、agent_001、admin_001，没有任何报名。
-    期望：200；只返回两个学员（不含 agent / admin），字段齐全，报名数都是 0。
+    前置：种子里有 user_001、user_002、agent_001、admin_001。
+    期望：200；只返回两个学员（不含 agent / admin），字段齐全；
+    报名数是真实的报名总数：user_001 有 6 个（含已退费的），user_002 有 1 个。
     """
     r = client.get("/api/v1/demo/users")  # 故意不带 token
     assert r.status_code == 200
@@ -132,37 +133,7 @@ def test_demo_users_only_lists_learners_and_is_public(client):
     assert users[0]["name"] == "李明"
     assert users[0]["learner_identity"] == "职场人"
     assert set(users[0]) == {"id", "name", "learner_identity", "enrollment_count"}
-    assert [u["enrollment_count"] for u in users] == [0, 0]
-
-
-def test_demo_users_enrollment_count(app, client, db):
-    """enrollment_count 是真实的报名数。
-
-    前置：给 user_001 造 2 条报名，user_002 没有。
-    期望：user_001 的 enrollment_count=2，user_002=0。
-
-    技巧：造的数据在 db 夹具的未提交事务里，普通请求读不到；
-    所以把 get_db 临时替换成"直接返回 db 会话"，让接口和测试共用同一个事务。
-    """
-    # 在函数内 import：这些只在本用例用到，避免文件顶部的导入关系过于复杂
-    from edu_service.database import get_db
-    from edu_service.models import Enrollment
-    from tests.test_models import NOW, make_chain
-
-    item1, cohort1 = make_chain(db, "1")
-    item2, cohort2 = make_chain(db, "2")
-    for n, (item, cohort) in enumerate([(item1, cohort1), (item2, cohort2)], start=1):
-        db.add(
-            Enrollment(
-                id=f"ENR_{n}", user_id="user_001", cohort_id=cohort.id, order_item_id=item.id,
-                enroll_status="active", enroll_at=NOW,
-            )
-        )  # fmt: skip
-    db.flush()
-    app.dependency_overrides[get_db] = lambda: db
-    users = {u["id"]: u for u in client.get("/api/v1/demo/users").json()}
-    assert users["user_001"]["enrollment_count"] == 2
-    assert users["user_002"]["enrollment_count"] == 0
+    assert [u["enrollment_count"] for u in users] == [6, 1]
 
 
 # ───────── 令牌校验：401 的各种情形 ─────────

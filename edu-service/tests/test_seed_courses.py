@@ -3,14 +3,17 @@
 对应：开发计划 M1.4 验收"课程 219、模块 657"。班次相关的验收（每门课 1–3 个班次）
 等班次生成规则确定后在 M1.4 后半补充。
 
-每个用例拿到的 ``seeded`` 是"已导入课程目录的会话"：在 ``db`` 夹具的事务里执行导入，
-用例结束后整体回滚，所以不会污染测试库，每个用例都从空表开始。
+测试库（conftest.py 的 ``test_engine``）在测试会话开始时已经导入了完整种子数据，
+这里的用例直接读取它；只有"从零导入"类的用例（返回统计、幂等保护）才用 ``scratch_engine``
+（每个用例一个全新的空库）。
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from edu_service.models import Course, CourseCategory, CourseModule
 from edu_service.seed import seed_demo_data
@@ -26,8 +29,12 @@ SEED = 20261128  # 与 SPEC-01 §6.1 的默认 SEED_RANDOM 一致
 
 @pytest.fixture()
 def seeded(db):
-    """在回滚会话里导入课程目录，返回 (会话, 导入统计)。"""
-    stats = seed_course_catalog(db, SEED)
+    """返回 (会话, 课程目录各表行数)。数据来自测试库里已导入的种子。"""
+    stats = {
+        "categories": count(db, CourseCategory),
+        "courses": count(db, Course),
+        "modules": count(db, CourseModule),
+    }
     return db, stats
 
 
@@ -212,13 +219,27 @@ def test_module_fields(seeded):
 # ───────── 启动入口：重复导入保护 ─────────
 
 
-def test_seed_demo_data_skips_when_data_exists(db):
-    """seed_demo_data 的幂等性：库为空时导入，库里已有数据时返回 None 且不再导入。
+def test_seed_course_catalog_returns_stats(scratch_engine):
+    """在全新的空库里导入课程目录：返回的统计与表里实际行数一致（96 / 219 / 657）。"""
+    with Session(scratch_engine) as db:
+        stats = seed_course_catalog(db, SEED)
+        assert stats == {"categories": 96, "courses": 219, "modules": 657}
+        assert count(db, Course) == 219
 
-    注意：函数内部会 commit，所以这里 monkeypatch 掉 commit，保持在回滚事务里。
-    """
-    db.commit = db.flush  # 不真正提交，避免污染测试库
-    first = seed_demo_data(db)
-    assert first == {"categories": 96, "courses": 219, "modules": 657, "cohorts": 621}
-    assert seed_demo_data(db) is None
-    assert count(db, Course) == 219  # 没有重复导入
+
+def test_seed_demo_data_skips_when_data_exists(scratch_engine):
+    """seed_demo_data 的幂等性：库为空时导入，库里已有账号时返回 None 且不再导入。"""
+    with Session(scratch_engine) as db:
+        first = seed_demo_data(db, today=date(2026, 11, 28))
+        assert first["categories"] == 96 and first["courses"] == 219 and first["cohorts"] == 621
+        assert seed_demo_data(db, today=date(2026, 11, 28)) is None
+        assert count(db, Course) == 219  # 没有重复导入
+
+
+def test_seed_demo_data_skips_legacy_catalog_only_db(scratch_engine, caplog):
+    """早期版本（只导入了课程目录、没有账号）留下的库：跳过导入并给出清库提示，不会因主键重复而崩溃。"""
+    with Session(scratch_engine) as db:
+        seed_course_catalog(db, SEED)
+        db.commit()
+        assert seed_demo_data(db) is None
+    assert "seed.reset" in caplog.text

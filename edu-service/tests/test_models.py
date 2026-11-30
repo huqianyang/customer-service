@@ -7,6 +7,8 @@
 测试数据说明：
     ``make_chain`` 造一条最小的 类目 → 课程 → 班次 → 订单 → 订单明细 链，
     其他测试在它的基础上再叠加报名、退费单等。所有数据都写在 ``db`` 夹具的事务里，测完回滚。
+    测试用的编号（CAT_1、COURSE_1、ORDER_1、RF_9001…）刻意避开种子数据的编号区间，
+    因为测试库里已经有完整的种子数据（见 conftest.py）。
 """
 
 from datetime import UTC, date, datetime
@@ -88,7 +90,7 @@ def make_refund(item, rid, status="pending", amount="100"):
 
     参数:
         item: 要退的订单明细。
-        rid: 退费单编号，如 RF_0001。
+        rid: 退费单编号，如 RF_9001。
         status: 退费状态，默认 pending（进行中）。
         amount: 申请金额（字符串，转成 Decimal，避免浮点误差）。
     """
@@ -168,20 +170,20 @@ def test_second_open_refund_is_rejected(db):
     begin_nested 开保存点，失败后只回滚到保存点，不破坏外层测试事务。
     """
     item, _ = make_chain(db)
-    db.add(make_refund(item, "RF_0001", "pending"))
+    db.add(make_refund(item, "RF_9001", "pending"))
     db.flush()
     with pytest.raises(IntegrityError), db.begin_nested():
-        db.add(make_refund(item, "RF_0002", "pending"))
+        db.add(make_refund(item, "RF_9002", "pending"))
         db.flush()
 
 
 def test_approved_counts_as_open(db):
     """前置：明细已有一张 approved（已通过、待打款）退费单。期望：approved 也算进行中，再插入 pending 被拒。"""
     item, _ = make_chain(db)
-    db.add(make_refund(item, "RF_0001", "approved"))
+    db.add(make_refund(item, "RF_9001", "approved"))
     db.flush()
     with pytest.raises(IntegrityError), db.begin_nested():
-        db.add(make_refund(item, "RF_0002", "pending"))
+        db.add(make_refund(item, "RF_9002", "pending"))
         db.flush()
 
 
@@ -193,9 +195,9 @@ def test_closed_refund_does_not_block_new_one(db, old_status):
     只限制进行中的单，不限制历史单。
     """
     item, _ = make_chain(db)
-    db.add(make_refund(item, "RF_0001", old_status))
+    db.add(make_refund(item, "RF_9001", old_status))
     db.flush()
-    db.add(make_refund(item, "RF_0002", "pending"))
+    db.add(make_refund(item, "RF_9002", "pending"))
     db.flush()  # 不报错即通过
 
 
@@ -203,7 +205,7 @@ def test_open_refunds_on_different_items_are_fine(db):
     """两个不同明细各有一张 pending 单。期望：互不影响，都能插入。"""
     item1, _ = make_chain(db, "1")
     item2, _ = make_chain(db, "2")
-    db.add_all([make_refund(item1, "RF_0001"), make_refund(item2, "RF_0002")])
+    db.add_all([make_refund(item1, "RF_9001"), make_refund(item2, "RF_9002")])
     db.flush()
 
 
@@ -269,7 +271,7 @@ def test_refund_amount_must_be_positive(db, amount):
     """退费金额必须 > 0（CHECK 约束）。期望：金额为 0 或负数的退费单被拒。"""
     item, _ = make_chain(db)
     with pytest.raises(IntegrityError), db.begin_nested():
-        db.add(make_refund(item, "RF_0001", amount=amount))
+        db.add(make_refund(item, "RF_9001", amount=amount))
         db.flush()
 
 
