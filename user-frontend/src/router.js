@@ -7,7 +7,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { isLoggedIn } from './auth.js'
 import { setUnauthorizedHandler } from './api.js'
-import { chat } from './chatStore.js'
+import { openChat, resetChat } from './chatStore.js'
 
 export const routes = [
   { path: '/', name: 'login', component: () => import('./pages/Login.vue'), meta: { public: true } },
@@ -21,7 +21,7 @@ export const routes = [
   { path: '/me/tickets', component: () => import('./pages/Tickets.vue') },
   // ROUTES_INSERT
   // /chat：原型第 9 页的路径，含义是"打开右下角聊天浮窗"，打开后留在课程列表
-  { path: '/chat', beforeEnter: () => { chat.open = true; return '/courses' } },
+  { path: '/chat', beforeEnter: () => { openChat(); return '/courses' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
@@ -37,4 +37,7 @@ router.beforeEach((to) => {
 })
 
 // 接口返回 401（token 过期）时，api.js 已清掉登录态，这里负责跳回登录页
-setUnauthorizedHandler(() => router.push({ name: 'login' }))
+setUnauthorizedHandler(() => {
+  resetChat()
+  router.push({ name: 'login' })
+})

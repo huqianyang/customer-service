@@ -6,6 +6,8 @@
 <script setup>
 import { useRoute, useRouter } from 'vue-router'
 import { session, clearSession } from './auth.js'
+import { resetChat } from './chatStore.js'
+import ChatWidget from './components/ChatWidget.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -23,6 +25,7 @@ const NAV = [
 
 /** 退出登录：清登录态并回登录页。 */
 function logout() {
+  resetChat() // 断开 WebSocket、清空消息，避免下一个账号看到上一个账号的对话
   clearSession()
   router.push({ name: 'login' })
 }
@@ -42,5 +45,6 @@ function logout() {
     </header>
   </template>
   <router-view :key="route.fullPath" />
-  <!-- CHAT_WIDGET -->
+  <!-- AI 客服浮窗：登录后的所有页面都有（原型标注 F） -->
+  <ChatWidget v-if="!route.meta.public" />
 </template>
