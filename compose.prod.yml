@@ -82,6 +82,8 @@ services:
       args:
         # 同上：构建时拉取的基础镜像 python:3.13-slim 也走这个前缀
         IMAGE_REGISTRY: ${IMAGE_REGISTRY:-}
+        # PyPI 镜像：安装 Python 依赖时用（国内服务器访问 pypi.org 极慢），见 edu-service/Dockerfile
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
     # 镜像名带上 release 标签：每个 release 各有一个镜像，回滚时直接换回旧镜像，不用重新构建
     image: edu-edu-service:${RELEASE_TAG:-latest}
     restart: unless-stopped
