@@ -1,32 +1,39 @@
+# edu-service 的项目配置（uv 读取）。对应 SPEC-01 §3 技术栈。
 [project]
 name = "edu-service"
 version = "1.0.0"
 description = "在线教育业务服务：课程、学习、订单、退费、工单"
+# 最低 Python 版本；仓库根目录的 .python-version 指定实际使用 3.13
 requires-python = ">=3.12"
+# 运行时依赖
 dependencies = [
-  "fastapi>=0.116.0",
-  "psycopg[binary]>=3.2.9",
-  "pydantic-settings>=2.10.1",
-  "pyjwt>=2.10.1",
-  "sqlalchemy>=2.0.41",
-  "uvicorn[standard]>=0.35.0",
+  "fastapi>=0.116.0",          # Web 框架
+  "psycopg[binary]>=3.2.9",    # PostgreSQL 驱动（binary 版自带 libpq，免装系统库）
+  "pydantic-settings>=2.10.1", # 读取环境变量 / .env 配置
+  "pyjwt>=2.10.1",             # JWT 签发与验证
+  "sqlalchemy>=2.0.41",        # ORM
+  "uvicorn[standard]>=0.35.0", # ASGI 服务器（standard 含 WebSocket、热重载等）
 ]
 
+# 开发期依赖：uv sync 默认会装，生产镜像里不装
 [dependency-groups]
 dev = [
-  "httpx2>=2.10.0",
-  "pytest>=8.3.0",
-  "ruff>=0.12.4",
+  "httpx2>=2.10.0",  # TestClient 依赖的 HTTP 客户端（starlette 已弃用旧 httpx 的用法）
+  "pytest>=8.3.0",   # 测试框架
+  "ruff>=0.12.4",    # 代码风格检查
 ]
 
 [tool.uv]
+# 这是"应用"不是"可安装的库"：不需要打包构建，uv 只负责装依赖并在项目目录下运行
 package = false
 
 [tool.pytest.ini_options]
+# 把项目根目录加入模块搜索路径，测试里才能 import edu_service 和 tests.xxx
 pythonpath = ["."]
 testpaths = ["tests"]
 filterwarnings = [
-  # SPEC 规定的演示默认密钥 edu-secret 只有 10 字节；生产环境在 .env 里换成 ≥32 字节
+  # SPEC 规定的演示默认密钥 edu-secret 只有 10 字节，PyJWT 会警告；
+  # 演示项目可接受，生产环境在 .env 里换成 ≥32 字节后警告自然消失
   "ignore::jwt.warnings.InsecureKeyLengthWarning",
 ]
 
