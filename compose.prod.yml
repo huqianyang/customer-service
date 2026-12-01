@@ -158,7 +158,7 @@ services:
       EDU_BASE_URL: http://edu-service:8001/api/v1
       # 大模型相关配置：API Key 是真实密钥，必须由用户自己在服务器 .env 里填，不进 git、不进部署包
       LLM_PROVIDER: ${LLM_PROVIDER:-deepseek}
-      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-flash}
       LLM_API_KEY: ${LLM_API_KEY:?请在服务器 .env 里设置 LLM_API_KEY（真实大模型密钥，不要提交到 git）}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com}
       LLM_THINKING_MODE: ${LLM_THINKING_MODE:-disabled}

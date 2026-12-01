@@ -88,7 +88,7 @@ def test_defaults_match_spec_section_6_3():
     assert d["internal_service_token"] == "customer-internal-token"
     assert (d["jwt_secret"], d["jwt_algorithm"]) == ("edu-secret", "HS256")
     assert d["edu_base_url"] == "http://127.0.0.1:8001/api/v1" and d["edu_timeout_seconds"] == 8.0
-    assert (d["llm_provider"], d["llm_model"]) == ("deepseek", "deepseek-chat")
+    assert (d["llm_provider"], d["llm_model"]) == ("deepseek", "deepseek-flash")
     assert d["llm_base_url"] == "https://api.deepseek.com"
     assert (d["history_message_limit"], d["history_character_budget"]) == (30, 12000)
     assert (d["prompt_version"], d["agent_max_attempts"]) == ("edu-support-v1", 2)

@@ -56,7 +56,7 @@ class Settings(BaseSettings):
 
     # ── 大模型 ──
     llm_provider: Literal["deepseek", "qwen"] = Field("deepseek", description="大模型提供商")
-    llm_model: str = Field("deepseek-chat", description="大模型名称")
+    llm_model: str = Field("deepseek-flash", description="大模型名称")
     llm_api_key: str = Field("", description="大模型 API Key（敏感，不打印）")
     llm_base_url: str = Field("https://api.deepseek.com", description="大模型接口基础地址")
     llm_thinking_mode: Literal["disabled", "enabled"] = Field("disabled", description="是否开启深度思考")
