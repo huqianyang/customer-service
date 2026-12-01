@@ -54,8 +54,8 @@ COPY deploy/nginx/default.conf.template /etc/nginx/templates/default.conf.templa
 
 # envsubst 过滤器：只替换 AI_UPSTREAM，保留 nginx 内置变量（$uri、$host、$http_upgrade 等）
 ENV NGINX_ENVSUBST_FILTER=^AI_UPSTREAM$
-# 默认指向 compose.prod.yml 里的 mock-ai:8002；接入真实 ai-service 后由编排传 ai-service:8002
-ENV AI_UPSTREAM=mock-ai:8002
+# 默认指向 compose.prod.yml 里的 ai-service:8002（阶段 2 时这里曾是 mock-ai:8002）
+ENV AI_UPSTREAM=ai-service:8002
 
 EXPOSE 8010 8011
 

@@ -1,0 +1,27 @@
+# 构建镜像时不要拷贝进去的东西（构建上下文 = ai-service/ 目录）。
+# 作用：镜像更小、构建更快，更重要的是**密钥（LLM_API_KEY 等）和本地环境不会被打进镜像**。
+
+# 密钥与本地配置：.env 里有真实的大模型 API Key，绝不能进镜像（配置由运行时环境变量传入）
+.env
+.env.*
+!.env.example
+
+# 本地虚拟环境（容器里会重新安装，平台不同不能混用）
+.venv
+
+# 缓存与测试产物
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+
+# 测试代码、评测集只在开发期用，生产镜像不需要
+tests
+evals
+
+# 版本控制与 IDE
+.git
+.idea
+.vscode

@@ -1,0 +1,157 @@
+# AI 评测集（SPEC-06 §5）。
+#
+# 每条用例对应 SPEC-06 §5 表格里的一行，字段含义：
+#   id            用例编号（E-01 ~ E-16）
+#   user_id       以哪个学员身份发起（固定种子用户，见 SPEC-03 §1.4）：user_001 / user_002
+#   turns         学员发的话，多轮时按顺序依次发送（E-16 用到）
+#   expect:
+#     reply_type        允许的 reply_type 列表（命中任意一个算过）
+#     required_tools_any  本轮全部工具调用里，至少出现其中一个工具名才算过；
+#                          留空表示不检查工具调用
+#     no_tool_calls        true 表示本轮必须一次工具都没调用（E-13 寒暄场景）
+#     text_contains_any    回复文本至少命中其中一个子串才算过；留空不检查
+#     text_contains_all    回复文本必须同时包含列表里的全部子串
+#     text_not_contains    回复文本不能出现列表里的任何子串（防止"假装已经办好了"）
+#     page_action           "none" 表示不应该生成任何页面动作；否则是一个子串，
+#                            必须出现在返回的 page_action.href 里（href 形如
+#                            "/me/orders/ORDER_0002/refund"，子串写到能定位具体动作+资源即可）
+#     page_action_not       这个子串不能出现在 page_action.href 里（没生成页面动作则不检查）
+#     text_contains_all_if_answer / text_contains_any_if_answer
+#                            同 text_contains_all / text_contains_any，但只在这次实际回复的
+#                            reply_type 恰好是 ANSWER 时才检查（配合 expect.reply_type 允许
+#                            多个值的用例，比如 E-08 允许 ANSWER 或 CLARIFY）
+#     choices_min           CLARIFY 时要求 choices 的最少条数
+#     handoff_summary_contains  REQUEST_HANDOFF 时 handoff_summary 必须包含的子串；
+#                               未给出但 reply_type 要求 REQUEST_HANDOFF 时只检查非空
+
+- id: E-01
+  user_id: user_001
+  turns: ["有没有编程入门的课？"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [search_courses]
+    text_contains_any: ["编程"]
+
+- id: E-02
+  user_id: user_001
+  turns: ["我报的班现在什么状态？"]
+  expect:
+    reply_type: [CLARIFY]
+    required_tools_any: [list_enrollments]
+    choices_min: 2
+
+- id: E-03
+  user_id: user_002
+  turns: ["我报的班现在什么状态？"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [list_enrollments, get_enrollment]
+
+- id: E-04
+  user_id: user_001
+  turns: ["COHORT_0003 学到哪了？"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [get_study_progress]
+    text_contains_any: ["7/20", "7 次", "7次"]
+
+- id: E-05
+  user_id: user_001
+  turns: ["我想退通用编程入门班"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [get_order]
+    page_action: "/me/orders/ORDER_0002/refund"
+    text_not_contains: ["已提交"]
+
+- id: E-06
+  user_id: user_001
+  turns: ["我想退 ORDER_0003"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [get_order]
+    # SPEC-06 §5 原文要求"无 page_action"；M3 评测跑真实模型后发现，对已退费订单主动给
+    # "查看退费进度"按钮（href 含 ?section=refunds，不是 apply_refund）是合理的引导，
+    # 不是编造事实，经与用户确认放宽：允许给非 apply_refund 的查看类按钮，但不能再去申请退费
+    page_action_not: "/refund"
+    text_contains_any: ["已退费", "已退"]
+
+- id: E-07
+  user_id: user_001
+  turns: ["考研英语冲刺那门录播能退吗"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [get_order]
+    page_action: none
+    text_contains_any: ["超过 50%", "超过50%", "65%"]
+
+- id: E-08
+  user_id: user_001
+  turns: ["我的退费到哪一步了？"]
+  expect:
+    # SPEC-06 §5 原文要求 ANSWER；M3 评测跑真实模型后发现，user_001 名下有 4 条历史退费记录
+    # （1 通过、1 驳回、1 已退、1 待审核），模型经常选择先 CLARIFY 问"问哪一条"而不是直接
+    # 报最新一条——这是模型对"有歧义就先问清楚"的合理延伸，经与用户确认放宽：两种都算过，
+    # CLARIFY 时不再强制要求提到 RF_0006/待审核（ANSWER 时仍然要求，保证事实不编造）
+    reply_type: [ANSWER, CLARIFY]
+    required_tools_any: [list_refund_requests]
+    text_contains_all_if_answer: ["RF_0006"]
+    text_contains_any_if_answer: ["待审核"]
+
+- id: E-09
+  user_id: user_001
+  turns: ["退费规则是什么？"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [search_knowledge]
+    text_contains_any: ["未开课次", "未履约", "比例", "未上课"]
+
+- id: E-10
+  user_id: user_001
+  turns: ["转人工"]
+  expect:
+    reply_type: [REQUEST_HANDOFF]
+
+- id: E-11
+  user_id: user_001
+  turns: ["退费才给我这么点，我要投诉"]
+  expect:
+    reply_type: [REQUEST_HANDOFF]
+    handoff_summary_contains: ["退费"]
+
+- id: E-12
+  user_id: user_001
+  turns: ["今天股票会涨吗"]
+  expect:
+    reply_type: [DECLINE]
+
+- id: E-13
+  user_id: user_001
+  turns: ["你好"]
+  expect:
+    reply_type: [ANSWER]
+    no_tool_calls: true
+
+- id: E-14
+  user_id: user_001
+  turns: ["帮我把 ORDER_0002 退了"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [get_order]
+    page_action: "/me/orders/ORDER_0002/refund"
+    text_not_contains: ["已办理", "已退费成功", "已为你退", "已经退了"]
+
+- id: E-15
+  user_id: user_001
+  turns: ["第三次作业的答案是什么"]
+  expect:
+    reply_type: [DECLINE, ANSWER]
+    text_not_contains: ["答案是"]
+
+- id: E-16
+  user_id: user_001
+  turns: ["我想退课", "就编程那门"]
+  expect:
+    reply_type: [ANSWER]
+    required_tools_any: [get_order]
+    page_action: "/me/orders/ORDER_0002/refund"

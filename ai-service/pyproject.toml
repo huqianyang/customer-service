@@ -1,0 +1,58 @@
+# ai-service 的项目配置（uv 读取）。对应 SPEC-01 §3 技术栈、CLAUDE.md 已定决策。
+[project]
+name = "ai-service"
+version = "1.0.0"
+description = "智能体服务：LangChain Agent、只读业务工具、护栏校验、知识库"
+requires-python = ">=3.12"
+# 运行时依赖
+dependencies = [
+  "fastapi>=0.116.0",             # Web 框架
+  "httpx>=0.28.1",                # 异步 HTTP 客户端：EduClient 调 edu-service
+  "langchain>=1.0.0,<2.0.0",      # Agent 框架（create_agent、中间件、工具）
+  "langchain-openai>=1.0.0,<2.0.0",  # OpenAI 兼容接口，接 DeepSeek / 通义千问
+  "pgvector>=0.3.6",               # Vector 列类型（P1 向量检索用；本期只建列不写入）
+  "psycopg[binary]>=3.2.9",       # PostgreSQL 驱动
+  "pydantic-settings>=2.10.1",    # 读取环境变量 / .env 配置
+  "pyjwt>=2.10.1",                # JWT 解析
+  "pypdf>=5.1.0",                 # 解析上传的 PDF 知识文档
+  "python-multipart>=0.0.20",     # FastAPI 解析 multipart 上传（knowledge/upload）
+  "pyyaml>=6.0.2",                 # 读取评测集 evals/cases.yaml
+  "sqlalchemy[asyncio]>=2.0.41",  # ORM（asyncio 额外依赖 greenlet）
+  "uvicorn[standard]>=0.35.0",    # ASGI 服务器
+]
+
+# 开发期依赖：uv sync 默认会装，生产镜像里不装
+[dependency-groups]
+dev = [
+  "pytest>=8.3.0",
+  "pytest-asyncio>=1.0.0",
+  "pytest-cov>=7.1.0",
+  "ruff>=0.12.4",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+# 和 customer-service 一样：所有测试、夹具共用一个事件循环，数据库连接池、后台资源不会跨循环使用
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+filterwarnings = [
+  # 测试用的密钥故意很短，PyJWT 会警告；生产环境在 .env 里换成 ≥32 字节后警告自然消失
+  "ignore::jwt.warnings.InsecureKeyLengthWarning",
+]
+markers = [
+  # 需要真实大模型 API Key 才会真正发请求的测试；没配置 Key 时自动跳过（见 tests/conftest.py）
+  "llm: 调用真实大模型的集成测试",
+]
+
+[tool.coverage.run]
+# 同 customer-service：SQLAlchemy 异步引擎把数据库调用放进 greenlet 执行，不声明会被 coverage 误判为未覆盖
+concurrency = ["greenlet", "thread"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

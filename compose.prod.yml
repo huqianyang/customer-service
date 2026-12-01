@@ -1,5 +1,5 @@
 # ═══════════════════════════════════════════════════════════════════
-# 服务器（生产）编排：PostgreSQL + Redis + edu-service + customer-service + mock AI + nginx（两前端）
+# 服务器（生产）编排：PostgreSQL + Redis + edu-service + customer-service + ai-service + nginx（两前端）
 # ───────────────────────────────────────────────────────────────────
 # 对应：开发计划 M1.13、§10.2（部署布局）、§10.5（部署流程）、§10.6（共用服务器的防护规则）；
 #       CLAUDE.md"服务器"一节。
@@ -118,8 +118,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      mock-ai:
-        condition: service_started
+      ai-service:
+        condition: service_healthy
     environment:
       # 对话库 customer_service 由 postgres/init.sql 在数据卷首次创建时建好；表由服务启动时自动创建
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-customer_service}:${POSTGRES_PASSWORD:?请在服务器 .env 里设置 POSTGRES_PASSWORD}@postgres:5432/customer_service
@@ -128,34 +128,42 @@ services:
       JWT_SECRET: ${JWT_SECRET:?请在服务器 .env 里设置 JWT_SECRET（三个后端必须一致）}
       # 服务间内部令牌：customer-service 调 AI 服务时带上，AI 服务据此确认"调用方是 customer-service"
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?请在服务器 .env 里设置 INTERNAL_SERVICE_TOKEN}
-      # 阶段 2 指向 mock AI；阶段 3 换成真实的 ai-service（http://ai-service:8002）
-      AI_SERVICE_URL: http://mock-ai:8002
+      # 阶段 3 起指向真实的 ai-service（阶段 2 时这里曾是 mock-ai:8002，mock AI 已随阶段 3 移除）
+      AI_SERVICE_URL: http://ai-service:8002
     ports:
       # 只绑定 127.0.0.1，通过 SSH 隧道访问：ssh -L 8000:127.0.0.1:8000 root@42.192.76.246
       - "127.0.0.1:8000:8000"
 
-  # ─── mock AI（阶段 2 的替身 AI，阶段 3 被真实的 ai-service 替换）───
-  # 和 customer-service 用同一个镜像（mock AI 就在 customer-service 的代码包里），只是启动命令不同。
-  mock-ai:
-    image: edu-customer-service:${RELEASE_TAG:-latest}
-    # 镜像由 customer-service 服务构建；这里禁止去远程拉取同名镜像（本地没有时应当报错，而不是去 Docker Hub 找）
-    pull_policy: never
-    command: ["python", "-m", "atguigu.mock_ai.app"]
+  # ─── ai-service（智能体服务，阶段 3）───
+  # 只读业务工具 + LangChain Agent + 护栏校验 + 知识库；取代了阶段 2 的 mock-ai。
+  ai-service:
+    build:
+      context: ./ai-service
+      args:
+        IMAGE_REGISTRY: ${IMAGE_REGISTRY:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    image: edu-ai-service:${RELEASE_TAG:-latest}
     restart: unless-stopped
-    mem_limit: 128m
+    mem_limit: 384m
     logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
-      MOCK_AI_HOST: 0.0.0.0
-      MOCK_AI_PORT: "8002"
+      # 向量库 ai_customer_service 由 postgres/init.sql 在数据卷首次创建时建好；表由服务启动时自动创建
+      AI_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-customer_service}:${POSTGRES_PASSWORD:?请在服务器 .env 里设置 POSTGRES_PASSWORD}@postgres:5432/ai_customer_service
+      JWT_SECRET: ${JWT_SECRET:?请在服务器 .env 里设置 JWT_SECRET（三个后端必须一致）}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?请在服务器 .env 里设置 INTERNAL_SERVICE_TOKEN}
-    # 镜像里自带的健康检查是 customer-service 的（8000 端口），这里改成检查 mock AI 自己的 8002
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=3).status == 200 else 1)"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
+      # ai-service 直接调 edu-service 的只读接口（同一编排网络内用服务名访问）
+      EDU_BASE_URL: http://edu-service:8001/api/v1
+      # 大模型相关配置：API Key 是真实密钥，必须由用户自己在服务器 .env 里填，不进 git、不进部署包
+      LLM_PROVIDER: ${LLM_PROVIDER:-deepseek}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      LLM_API_KEY: ${LLM_API_KEY:?请在服务器 .env 里设置 LLM_API_KEY（真实大模型密钥，不要提交到 git）}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com}
+      LLM_THINKING_MODE: ${LLM_THINKING_MODE:-disabled}
     ports:
+      # 只绑定 127.0.0.1，通过 SSH 隧道访问：ssh -L 8002:127.0.0.1:8002 root@42.192.76.246
       - "127.0.0.1:8002:8002"
 
   # ─── nginx（阶段 4：托管学员端 8010 / 管理端 8011 + 反向代理后端 HTTP & WebSocket）───
@@ -178,11 +186,10 @@ services:
         condition: service_started
       customer-service:
         condition: service_started
-      mock-ai:
+      ai-service:
         condition: service_started
     environment:
-      # 阶段 3 接上真实 ai-service 后改为 ai-service:8002；当前编排默认指向 mock-ai:8002
-      AI_UPSTREAM: ${AI_UPSTREAM:-mock-ai:8002}
+      AI_UPSTREAM: ${AI_UPSTREAM:-ai-service:8002}
     ports:
       - "8010:8010"
       - "8011:8011"

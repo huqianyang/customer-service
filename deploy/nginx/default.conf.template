@@ -101,7 +101,7 @@ server {
     }
 
     # 4. 智能体服务 ai-service（AI 指标、Run 审计、知识库列表与 PDF 上传）
-    #    容器启动时由 envsubst 替换为 mock-ai:8002 或 ai-service:8002；末尾 / 自动去掉 /ai/ 前缀并保留查询参数
+    #    容器启动时由 envsubst 替换为 ai-service:8002（阶段 2 时这里曾是 mock-ai:8002）；末尾 / 自动去掉 /ai/ 前缀并保留查询参数
     location /ai/ {
         proxy_pass http://${AI_UPSTREAM}/;
         proxy_set_header Host $host;
