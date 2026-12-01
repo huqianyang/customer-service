@@ -9,8 +9,8 @@
 | `edu-service` | 业务服务（课程、订单、退费、工单） | 8001 | ✅ 阶段 1 完成 |
 | `customer-service` | 对话服务（会话、转人工、实时推送） | 8000 | ✅ 阶段 2 完成 |
 | `ai-service` | 智能体服务（大模型、工具、知识库） | 8002 | ✅ 阶段 3 完成 |
-| `user-frontend` | 学员端 | 5173 | 待开发 |
-| `admin-frontend` | 管理端 | 5174 | 待开发 |
+| `user-frontend` | 学员端（含 AI 客服浮窗） | 5173 | ✅ 阶段 4 完成 |
+| `admin-frontend` | 管理端（客服工作台、观测、知识库） | 5174 | ✅ 阶段 4 完成 |
 
 ## 本地启动（edu-service）
 
@@ -75,6 +75,18 @@ uv run python -m atguigu.main              # ai-service（:8002）
 - 评测集（SPEC-06 §5）：`uv run python evals/run_evals.py`，要求 edu-service、ai-service 都已启动且知识库已上传，
   每条用例跑 3 次统计通过率，`--case E-05` 只跑某一条、`--runs 1` 改次数
 
+## 本地启动（前端）
+
+前提：已安装 Node，后端三个服务已按上面的步骤启动。
+
+```bash
+cd user-frontend  && npm install && npm run dev     # 学员端 http://127.0.0.1:5173
+cd admin-frontend && npm install && npm run dev     # 管理端 http://127.0.0.1:5174
+npm test                                            # 单元测试（在各前端目录下）
+```
+
+演示账号在登录页选择：学员 `user_001`、`user_002`，客服 `agent_001`，管理员 `admin_001`。
+
 ## 常用命令（在 `edu-service/`、`customer-service/` 或 `ai-service/` 目录下）
 
 ```bash
@@ -91,12 +103,20 @@ uv run python -m edu_service.seed.reset --yes              # 清库重建并重�
 服务器部署只部署**已提交并打了 tag** 的版本：
 
 ```bash
-git tag phase-2                      # 阶段号
-deploy/deploy.sh deploy phase-2      # 会先列出要做的事并要求确认；失败自动回滚
+git tag phase-4                      # 阶段号
+deploy/deploy.sh deploy phase-4      # 会先列出要做的事并要求确认；失败自动回滚
 ```
 
-服务器上的 `.env`（数据库密码、JWT 密钥、内部令牌）由你自己登录服务器填写，模板见 `deploy/server.env.example`。
-部署后的冒烟测试是 `deploy/smoke.py`（只用标准库）：检查各服务健康，并跑通"发消息 → AI 回复 → 转人工 → 接入 → 结束"。
+当前线上版本是 `phase-4`：edu-service、customer-service、ai-service 绑定服务器 `127.0.0.1`，
+nginx 对外开放 8010（学员端）、8011（管理端）。
+
+服务器上的 `.env`（数据库密码、JWT 密钥、内部令牌、大模型 API Key）由你自己登录服务器填写，模板见 `deploy/server.env.example`。
+首次部署 ai-service 后，需要在管理端"知识库"页（或 `POST /api/v1/knowledge/upload`）上传 `docs/knowledge/*.pdf`，否则 AI 答不了规则类问题。
+部署后的冒烟测试是 `deploy/smoke.py`（只用标准库）：检查各服务和两个前端健康，并跑通"发消息 → AI 回复 → 转人工 → 接入 → 结束"。
+
+已知注意事项：
+- 服务被替换或删除时（如阶段 3 的 mock-ai），旧容器不会自动清理，可能占着端口导致新容器启动失败（部署会自动回滚）；需手动 `docker rm` 那一个旧容器后重新部署。
+- 服务器上没有数据库备份，不要对本项目目录执行 `docker compose down -v` 或任何 prune 命令。
 生产编排见 `compose.prod.yml`（内存上限、日志上限、自动重启、端口只绑 127.0.0.1）。
 
 **服务器网络的坑**：这台国内云服务器访问不了 Docker Hub，访问 pypi.org 也极慢（17MB 的包下了 11 分钟没下完）。
